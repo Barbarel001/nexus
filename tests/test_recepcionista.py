@@ -18,7 +18,7 @@ def _archivo_temporal(tmp_path, monkeypatch):
 def test_configurar_negocio_pone_defectos():
     n = recep.configurar_negocio(nombre="Limpiezas Sol", sector="limpieza")
     assert n["nombre"] == "Limpiezas Sol"
-    assert n["moneda"] == "€"
+    assert n["moneda"] == "$"
     assert n["idioma"] == "es"
     assert n["servicios"] == [] and n["faq"] == []
 

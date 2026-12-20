@@ -76,7 +76,7 @@ def init() -> None:
             sector TEXT DEFAULT '',
             zona TEXT DEFAULT '',
             horario TEXT DEFAULT '',
-            moneda TEXT DEFAULT '€',
+            moneda TEXT DEFAULT '$',
             idioma TEXT DEFAULT 'es',
             politica TEXT DEFAULT '',
             telefono_aviso TEXT DEFAULT '',

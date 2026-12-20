@@ -41,10 +41,22 @@ STRIPE_KEY = os.environ.get("NEXUS_STRIPE_KEY", "")
 WEBHOOK_SECRET = os.environ.get("NEXUS_STRIPE_WEBHOOK_SECRET", "")
 _TOLERANCIA = 300  # segundos de margen para la marca de tiempo de la firma
 
+# Precios en USD. OJO: el importe y la moneda que se cobran los fija el price ID de
+# Stripe (créalos en USD); "precio" es solo el texto que se muestra en la landing.
+# "incluye" es lo que lista la tarjeta de cada plan en /pilot: edítalo a tu oferta.
 PLANES = {
-    "basico":  {"nombre": "Básico",  "precio": "99€/mes",  "price_env": "NEXUS_STRIPE_PRICE_BASICO"},
-    "pro":     {"nombre": "Pro",     "precio": "199€/mes", "price_env": "NEXUS_STRIPE_PRICE_PRO"},
-    "premium": {"nombre": "Premium", "precio": "299€/mes", "price_env": "NEXUS_STRIPE_PRICE_PREMIUM"},
+    "basico":  {"nombre": "Básico",  "precio": "$99/mes",  "price_env": "NEXUS_STRIPE_PRICE_BASICO",
+                "incluye": ["Chat 24/7 en tu web",
+                            "Presupuestos con TUS precios",
+                            "Panel con tus leads"]},
+    "pro":     {"nombre": "Pro",     "precio": "$199/mes", "price_env": "NEXUS_STRIPE_PRICE_PRO",
+                "incluye": ["Todo lo del Básico",
+                            "Atiende también por WhatsApp",
+                            "Aviso al instante de cada lead"]},
+    "premium": {"nombre": "Premium", "precio": "$299/mes", "price_env": "NEXUS_STRIPE_PRICE_PREMIUM",
+                "incluye": ["Todo lo del Pro",
+                            "Lo configuramos nosotros por ti",
+                            "Ajustes de precios y FAQ cada mes"]},
 }
 
 # Estados de suscripcion de Stripe que consideramos "pagando".
@@ -182,8 +194,11 @@ def procesar_evento(evento: dict) -> str:
 
 # --------------------------- Checkout (unico que habla con Stripe) ---------------------------
 
-def crear_checkout(slug: str, plan: str, email: str = "") -> str:
+def crear_checkout(slug: str, plan: str, email: str = "",
+                   success_url: str = None, cancel_url: str = None) -> str:
     """Crea una sesion de Stripe Checkout para un negocio y devuelve su URL.
+    success_url/cancel_url permiten volver a otra pagina (p. ej. la landing del
+    piloto); por defecto, el panel del dueño.
     Lanza ValueError (plan/negocio) o RuntimeError (config) con motivo claro."""
     if saas.obtener_negocio(slug) is None:
         raise ValueError(f"No existe el negocio '{slug}'.")
@@ -199,8 +214,8 @@ def crear_checkout(slug: str, plan: str, email: str = "") -> str:
         ("mode", "subscription"),
         ("line_items[0][price]", price_id),
         ("line_items[0][quantity]", "1"),
-        ("success_url", f"{BASE_URL}/panel/{slug}?pago=ok"),
-        ("cancel_url", f"{BASE_URL}/panel/{slug}"),
+        ("success_url", success_url or f"{BASE_URL}/panel/{slug}?pago=ok"),
+        ("cancel_url", cancel_url or f"{BASE_URL}/panel/{slug}"),
         ("metadata[negocio]", slug),
         ("metadata[plan]", (plan or "").lower()),
         ("subscription_data[metadata][negocio]", slug),

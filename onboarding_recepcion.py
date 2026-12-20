@@ -22,7 +22,7 @@ Formato del JSON (todos los campos salvo slug/nombre son opcionales):
   "zona": "Madrid",
   "horario": "L-V 9:00-18:00",
   "idioma": "es",
-  "moneda": "€",
+  "moneda": "$",
   "telefono_aviso": "123456789",         // chat_id de Telegram del dueño (avisos)
   "dueno_email": "ana@aurora.es",
   "password": "clave-del-panel",         // o pásala con --password
