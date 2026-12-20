@@ -34,7 +34,13 @@ Formato del JSON (todos los campos salvo slug/nombre son opcionales):
   ],
   "faq": [
     {"pregunta": "¿Que zona cubris?", "respuesta": "Madrid y alrededores."}
-  ]
+  ],
+  "reservas": {                          // opcional: citas en Google Calendar
+    "calendar_id": "ana@gmail.com",      // calendario compartido con la cuenta de servicio
+    "zona_horaria": "America/New_York",
+    "duracion_min": 30,
+    "horario": {"lun": ["09:00-13:00", "15:00-19:00"], "sab": ["10:00-14:00"]}
+  }
 }
 
 Recuerda usar la MISMA base de datos que el servidor (NEXUS_DB_PATH) para que el
@@ -46,6 +52,7 @@ import json
 import sys
 
 import nexus_recepcion_panel as panel
+import nexus_recepcion_reservas as reservas
 import nexus_recepcion_saas as saas
 
 # Campos de texto del negocio que aceptamos (ademas de servicios/faq/password).
@@ -85,6 +92,19 @@ def onboard(config: dict) -> dict:
             raise ValueError(f"FAQ invalida (necesita pregunta y respuesta): {f!r}")
         saas.agregar_faq(slug, f["pregunta"], f["respuesta"])
 
+    cfg_res = config.get("reservas")
+    con_reservas = False
+    if cfg_res:
+        reservas.configurar(
+            slug, calendar_id=cfg_res.get("calendar_id", ""),
+            zona_horaria=cfg_res.get("zona_horaria", "America/New_York"),
+            duracion_min=cfg_res.get("duracion_min", 30),
+            horario=cfg_res.get("horario"),
+            antelacion_horas=cfg_res.get("antelacion_horas", 2),
+            dias_max=cfg_res.get("dias_max", 30),
+            activo=cfg_res.get("activo", True))
+        con_reservas = True
+
     con_password = False
     if config.get("password"):
         panel.fijar_password(slug, config["password"])
@@ -97,6 +117,7 @@ def onboard(config: dict) -> dict:
         "servicios": len(negocio.get("servicios", [])),
         "faq": len(negocio.get("faq", [])),
         "panel": con_password,
+        "reservas": con_reservas,
         "urls": {
             "chat_cliente": f"/r/{slug}",
             "panel_dueno": f"/panel/{slug}",
@@ -147,6 +168,9 @@ def main(argv=None) -> int:
     base = "http://localhost:5000"
     print(f"✓ Negocio listo: {r['nombre']}  (slug: {r['slug']})")
     print(f"  Servicios: {r['servicios']} · FAQ: {r['faq']} · Panel con contraseña: {'si' if r['panel'] else 'NO (define password)'}")
+    if r["reservas"]:
+        listo = "si" if reservas.backend_disponible() else "NO: falta NEXUS_GOOGLE_SA_FILE / requirements-google.txt"
+        print(f"  Reservas en Google Calendar: configuradas (acceso a Google: {listo})")
     print("  Enlaces (sobre tu dominio):")
     print(f"    Chat del cliente : {base}{r['urls']['chat_cliente']}")
     print(f"    Panel del dueño  : {base}{r['urls']['panel_dueno']}")

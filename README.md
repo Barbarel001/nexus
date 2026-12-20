@@ -390,7 +390,7 @@ cancelled, `negocio_activo` flips to false and the receptionist politely goes da
 other part of the system changes.
 
 - **Plans** map to Stripe price IDs (`NEXUS_STRIPE_PRICE_BASICO` / `_PRO` / `_PREMIUM`,
-  99/199/299 €/mo by default). `POST /billing/<slug>/checkout` opens a Stripe Checkout
+  $99/$199/$299/mo by default). `POST /billing/<slug>/checkout` opens a Stripe Checkout
   session; without `NEXUS_STRIPE_KEY` it returns 503 with the reason.
 - **Webhook** `POST /billing/webhook` verifies the Stripe signature (HMAC, stdlib — no
   `stripe` dependency) and activates/deactivates the business on
@@ -398,6 +398,24 @@ other part of the system changes.
 
 Designed to be verified without keys or network: the event processor and signature check
 are pure and fully unit-tested; only the live checkout call talks to Stripe.
+
+The `/pilot` landing shows the plans and a **"Empieza hoy"** form: `POST /pilot/empezar`
+creates a new, inactive business and opens Checkout; the webhook turns it on once paid.
+
+### Appointment booking (Google Calendar)
+
+`nexus_recepcion_reservas.py` lets each business's receptionist **book appointments in the
+owner's Google Calendar**. It only offers times that are inside the owner's booking hours
+*and* free in their calendar (Google free/busy), re-checks right before booking, and falls
+back to a lead for the owner if the calendar call fails.
+
+- One **service account** for the whole server (`NEXUS_GOOGLE_SA_FILE` or
+  `NEXUS_GOOGLE_SA_JSON`, `pip install -r requirements-google.txt`). Each owner shares
+  their calendar with the service account email ("Make changes to events").
+- Enable per business with a `reservas` block in the onboarding JSON (`calendar_id`,
+  `zona_horaria`, `duracion_min`, weekly `horario`). Without it, nothing changes.
+- Works on both web chat and WhatsApp. Slot math is pure and unit-tested; the calendar
+  sits behind a swappable backend.
 
 This closes the SaaS loop (foundation → pilot → owner dashboard → billing).
 
