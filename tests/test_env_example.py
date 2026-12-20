@@ -10,7 +10,8 @@ RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Variables que se leen por nombre dinámico (no como literal en _env/os.environ.get)
 # y que documentamos a mano en .env.example.
-EXTRA = {"NEXUS_STRIPE_PRICE_PRO", "NEXUS_STRIPE_PRICE_TEAM"}
+EXTRA = {"NEXUS_STRIPE_PRICE_PRO", "NEXUS_STRIPE_PRICE_TEAM",
+         "NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL", "NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION"}
 
 
 def _vars_en_codigo():
