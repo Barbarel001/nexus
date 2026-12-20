@@ -22,7 +22,7 @@ Formato del JSON (todos los campos salvo slug/nombre son opcionales):
   "zona": "Madrid",
   "horario": "L-V 9:00-18:00",
   "idioma": "es",
-  "moneda": "€",
+  "moneda": "$",
   "telefono_aviso": "123456789",         // chat_id de Telegram del dueño (avisos)
   "dueno_email": "ana@aurora.es",
   "password": "clave-del-panel",         // o pásala con --password
@@ -34,7 +34,20 @@ Formato del JSON (todos los campos salvo slug/nombre son opcionales):
   ],
   "faq": [
     {"pregunta": "¿Que zona cubris?", "respuesta": "Madrid y alrededores."}
-  ]
+  ],
+  "whatsapp": "+13055550100",            // opcional: numero de WhatsApp del negocio en Twilio
+  "llamadas": {                          // opcional: llamada perdida -> WhatsApp/SMS
+    "numero": "+13055550100",            // numero de voz en Twilio
+    "reenviar_a": "+13055559999",        // movil del dueño (vacio = modo desvio condicional)
+    "canal": "auto",                     // auto | whatsapp | sms
+    "wa_template_sid": "HX..."           // plantilla de WhatsApp aprobada (variable {{1}} = negocio)
+  },
+  "reservas": {                          // opcional: citas en Google Calendar
+    "calendar_id": "ana@gmail.com",      // calendario compartido con la cuenta de servicio
+    "zona_horaria": "America/New_York",
+    "duracion_min": 30,
+    "horario": {"lun": ["09:00-13:00", "15:00-19:00"], "sab": ["10:00-14:00"]}
+  }
 }
 
 Recuerda usar la MISMA base de datos que el servidor (NEXUS_DB_PATH) para que el
@@ -45,8 +58,11 @@ import argparse
 import json
 import sys
 
+import nexus_recepcion_llamadas as llamadas
 import nexus_recepcion_panel as panel
+import nexus_recepcion_reservas as reservas
 import nexus_recepcion_saas as saas
+import nexus_recepcion_whatsapp as wa
 
 # Campos de texto del negocio que aceptamos (ademas de servicios/faq/password).
 _CAMPOS = ("sector", "zona", "horario", "idioma", "moneda", "telefono_aviso", "dueno_email")
@@ -85,6 +101,32 @@ def onboard(config: dict) -> dict:
             raise ValueError(f"FAQ invalida (necesita pregunta y respuesta): {f!r}")
         saas.agregar_faq(slug, f["pregunta"], f["respuesta"])
 
+    if config.get("whatsapp"):
+        wa.set_wa_number(slug, config["whatsapp"])
+
+    cfg_ll = config.get("llamadas")
+    con_llamadas = False
+    if cfg_ll:
+        llamadas.configurar(
+            slug, voz_number=cfg_ll.get("numero", ""), reenviar_a=cfg_ll.get("reenviar_a", ""),
+            canal=cfg_ll.get("canal", "auto"), wa_template_sid=cfg_ll.get("wa_template_sid", ""),
+            mensaje=cfg_ll.get("mensaje", ""), timeout=cfg_ll.get("timeout", llamadas.TIMEOUT_DEFECTO),
+            activo=cfg_ll.get("activo", True))
+        con_llamadas = True
+
+    cfg_res = config.get("reservas")
+    con_reservas = False
+    if cfg_res:
+        reservas.configurar(
+            slug, calendar_id=cfg_res.get("calendar_id", ""),
+            zona_horaria=cfg_res.get("zona_horaria", "America/New_York"),
+            duracion_min=cfg_res.get("duracion_min", 30),
+            horario=cfg_res.get("horario"),
+            antelacion_horas=cfg_res.get("antelacion_horas", 2),
+            dias_max=cfg_res.get("dias_max", 30),
+            activo=cfg_res.get("activo", True))
+        con_reservas = True
+
     con_password = False
     if config.get("password"):
         panel.fijar_password(slug, config["password"])
@@ -97,6 +139,8 @@ def onboard(config: dict) -> dict:
         "servicios": len(negocio.get("servicios", [])),
         "faq": len(negocio.get("faq", [])),
         "panel": con_password,
+        "reservas": con_reservas,
+        "llamadas": con_llamadas,
         "urls": {
             "chat_cliente": f"/r/{slug}",
             "panel_dueno": f"/panel/{slug}",
@@ -147,6 +191,12 @@ def main(argv=None) -> int:
     base = "http://localhost:5000"
     print(f"✓ Negocio listo: {r['nombre']}  (slug: {r['slug']})")
     print(f"  Servicios: {r['servicios']} · FAQ: {r['faq']} · Panel con contraseña: {'si' if r['panel'] else 'NO (define password)'}")
+    if r["llamadas"]:
+        print("  Llamada perdida -> mensaje: configurado. En Twilio, el numero de voz debe "
+              "apuntar a  POST https://tu-dominio.com/voz/entrante")
+    if r["reservas"]:
+        listo = "si" if reservas.backend_disponible() else "NO: falta NEXUS_GOOGLE_SA_FILE / requirements-google.txt"
+        print(f"  Reservas en Google Calendar: configuradas (acceso a Google: {listo})")
     print("  Enlaces (sobre tu dominio):")
     print(f"    Chat del cliente : {base}{r['urls']['chat_cliente']}")
     print(f"    Panel del dueño  : {base}{r['urls']['panel_dueno']}")

@@ -39,6 +39,7 @@ import time
 import uuid
 
 import nexus_db
+import nexus_recepcion_reservas as reservas
 import nexus_recepcionista as recep
 import nexus_util
 
@@ -76,7 +77,7 @@ def init() -> None:
             sector TEXT DEFAULT '',
             zona TEXT DEFAULT '',
             horario TEXT DEFAULT '',
-            moneda TEXT DEFAULT '€',
+            moneda TEXT DEFAULT '$',
             idioma TEXT DEFAULT 'es',
             politica TEXT DEFAULT '',
             telefono_aviso TEXT DEFAULT '',
@@ -367,7 +368,8 @@ def permitido(clave: str, limite: int = None, ventana: int = None) -> bool:
 def _ejecutor_de(slug: str, negocio: dict, estado: dict, max_leads: int):
     """Dispatcher de herramientas del cliente ATADO a un negocio concreto. Reutiliza
     la logica pura de precios/FAQ; captura leads en el negocio correcto; respeta el
-    tope por conversacion. Aislado: solo conoce las 3 herramientas del recepcionista."""
+    tope por conversacion. Aislado: solo conoce las herramientas del recepcionista
+    (y las de reserva, si el negocio tiene Google Calendar conectado)."""
     def _estimar(args: dict) -> str:
         est = recep.estimar_precio_en(negocio, args.get("servicio", ""), args.get("cantidad"))
         return recep.formato_presupuesto(est)
@@ -400,6 +402,9 @@ def _ejecutor_de(slug: str, negocio: dict, estado: dict, max_leads: int):
         return "Casi lo tengo; ¿me confirmas " + " y ".join(faltan) + "?"
 
     ejecutores = {"estimar_precio": _estimar, "buscar_faq": _faq, "capturar_lead": _lead}
+    if reservas.habilitadas(slug):
+        ejecutores.update(reservas.ejecutores(
+            slug, estado, lambda **kw: capturar_lead(slug, **kw)))
 
     def _dispatch(name: str, args: dict) -> str:
         fn = ejecutores.get(name)
@@ -429,9 +434,13 @@ def responder_cliente(slug: str, mensaje: str, historial: list = None,
     tope = recep.MAX_LEADS_POR_CONV if max_leads is None else max_leads
     historial.append({"role": "user", "content": mensaje})
     system = recep.system_prompt_cliente(negocio)
+    tools = recep.RECEPCION_CLIENTE_TOOLS
+    if reservas.habilitadas(slug):
+        system += "\n" + reservas.instrucciones(slug)
+        tools = tools + reservas.RESERVA_TOOLS
     ejecutar = _ejecutor_de(slug, negocio, estado, tope)
     texto, _usage = nexus.conversar(
-        historial, system_prompt=system, tools=recep.RECEPCION_CLIENTE_TOOLS,
+        historial, system_prompt=system, tools=tools,
         ejecutar=ejecutar, model=model, max_iter=6)
     return {"ok": True, "texto": texto, "historial": historial, "estado": estado}
 
@@ -518,6 +527,7 @@ def crear_blueprint():
         ses = _SESIONES.setdefault(f"{slug}|{sid}",
                                    {"historial": [], "estado": recep.nuevo_estado(), "ts": 0})
         ses["ts"] = time.time()
+        ses["estado"]["origen"] = ip   # topes antispam por IP (p. ej. reservas)
         r = responder_cliente(slug, mensaje, historial=ses["historial"], estado=ses["estado"])
         return jsonify({"texto": r["texto"]})
 

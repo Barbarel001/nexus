@@ -108,6 +108,19 @@ def verificar_firma(url: str, params: dict, firma: str, token: str = None) -> bo
     return hmac.compare_digest(esperado, firma)
 
 
+def url_publica(request) -> str:
+    """URL que Twilio firmo (la publica, https://tu-dominio/...). Detras de Caddy,
+    request.url llega como http://..., y la firma no coincidiria nunca. Usa
+    NEXUS_BASE_URL si esta configurada; si no, las cabeceras X-Forwarded-*."""
+    base = (os.environ.get("NEXUS_BASE_URL") or "").rstrip("/")
+    if not base or "localhost" in base or "127.0.0.1" in base:
+        proto = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
+        host = request.headers.get("X-Forwarded-Host", request.host).split(",")[0].strip()
+        base = f"{proto}://{host}"
+    qs = request.query_string.decode("utf-8", "replace")
+    return base + request.path + (f"?{qs}" if qs else "")
+
+
 # --------------------------- TwiML ---------------------------
 
 def _escapar_xml(texto: str) -> str:
@@ -138,7 +151,9 @@ def responder_whatsapp(slug: str, numero_cliente: str, mensaje: str,
 def crear_blueprint():
     """Blueprint del canal WhatsApp:
         POST /wa/webhook   webhook de Twilio (From/To/Body) -> respuesta TwiML
-    Enruta por el numero destino (To) al negocio; responde con el recepcionista."""
+    Enruta por el numero destino (To) al negocio; responde con el recepcionista.
+    Tambien atiende SMS al numero de voz de un negocio (respuestas al aviso de
+    llamada perdida)."""
     from flask import Blueprint, Response, request
 
     bp = Blueprint("recepcion_whatsapp", __name__)
@@ -149,12 +164,16 @@ def crear_blueprint():
         # Verificacion de firma (si hay token). En pruebas locales sin token, se omite.
         if AUTH_TOKEN:
             firma = request.headers.get("X-Twilio-Signature", "")
-            if not verificar_firma(request.url, params, firma):
+            if not verificar_firma(url_publica(request), params, firma):
                 return Response(twiml("No autorizado."), status=403, mimetype="text/xml")
         destino = params.get("To", "")
         origen = params.get("From", "")
         cuerpo = (params.get("Body") or "").strip()
         slug = negocio_por_wa(destino)
+        if not slug and not destino.lower().startswith("whatsapp:"):
+            # SMS (p. ej. respuesta al aviso de llamada perdida) al numero de voz.
+            import nexus_recepcion_llamadas as llamadas
+            slug = llamadas.negocio_por_voz(destino)
         negocio = saas.obtener_negocio(slug) if slug else None
         if not slug or not saas.negocio_activo(negocio):
             return Response(twiml("Este servicio no esta disponible ahora mismo."),

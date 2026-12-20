@@ -51,7 +51,8 @@ def test_embudo_cuenta_eventos_y_tasas():
 def test_evento_tipo_invalido_se_ignora():
     pilot.registrar_evento("basura")
     assert pilot.metricas()["embudo"] == {
-        "landing": 0, "demo_click": 0, "interes": 0, "tasa_demo": 0.0, "tasa_interes": 0.0}
+        "landing": 0, "demo_click": 0, "interes": 0, "tasa_demo": 0.0, "tasa_interes": 0.0,
+        "checkout": 0}
 
 
 def test_metricas_incluye_leads_por_negocio():
@@ -128,3 +129,125 @@ def test_metricas_token_gate(cliente_web, monkeypatch):
     monkeypatch.setattr(pilot, "PILOT_TOKEN", "secreto")
     assert cliente_web.get("/pilot/metricas").status_code == 403
     assert cliente_web.get("/pilot/metricas?token=secreto").status_code == 200
+
+
+# --------------------------- Precios y pago desde la landing ---------------------------
+
+import nexus_recepcion_cobro as cobro  # noqa: E402
+
+
+def test_planes_en_dolares():
+    for p in cobro.PLANES.values():
+        assert p["precio"].startswith("$") and "€" not in p["precio"]
+        assert p["incluye"]
+
+
+def test_empezar_crea_negocio_inactivo_y_guarda_interes():
+    r = pilot.empezar(plan="pro", negocio="Barberia Miami", email="Ana@Correo.com",
+                      nombre="Ana")
+    n = saas.obtener_negocio(r["slug"])
+    assert n is not None and n["activo"] is False and n["plan"] == "pro"
+    assert n["moneda"] == "$" and n["dueno_email"] == "ana@correo.com"
+    inter = pilot.listar_interesados()
+    assert inter[0]["origen"] == "checkout:pro"
+    assert pilot.metricas()["embudo"]["checkout"] == 1
+
+
+def test_empezar_nunca_reutiliza_un_negocio_existente():
+    saas.crear_negocio("Barberia Miami", slug="barberia-miami")
+    r = pilot.empezar(plan="basico", negocio="Barberia Miami", email="x@y.com")
+    assert r["slug"] != "barberia-miami"
+    # El negocio original sigue intacto.
+    assert saas.obtener_negocio("barberia-miami")["activo"] is True
+
+
+def test_empezar_valida_plan_negocio_y_email():
+    with pytest.raises(ValueError):
+        pilot.empezar(plan="gratis", negocio="X", email="x@y.com")
+    with pytest.raises(ValueError):
+        pilot.empezar(plan="pro", negocio="  ", email="x@y.com")
+    with pytest.raises(ValueError):
+        pilot.empezar(plan="pro", negocio="X", email="no-email")
+
+
+def test_pago_activa_el_negocio_via_webhook():
+    r = pilot.empezar(plan="premium", negocio="Limpiezas Sol", email="sol@x.com")
+    cobro.procesar_evento({"type": "checkout.session.completed", "data": {"object": {
+        "customer": "cus_1", "subscription": "sub_1",
+        "metadata": {"negocio": r["slug"], "plan": "premium"}}}})
+    assert saas.obtener_negocio(r["slug"])["activo"] is True
+
+
+def _cliente():
+    from flask import Flask
+    app = Flask(__name__)
+    app.register_blueprint(pilot.crear_blueprint())
+    return app.test_client()
+
+
+def test_landing_muestra_precios_y_boton_de_pago():
+    html = _cliente().get("/pilot").get_data(as_text=True)
+    for p in cobro.PLANES.values():
+        assert p["precio"] in html
+    assert "/pilot/empezar" in html and 'data-plan="pro"' in html
+    assert "€" not in html
+
+
+def test_endpoint_empezar_sin_stripe_responde_503_pero_guarda_el_lead(monkeypatch):
+    monkeypatch.setattr(cobro, "STRIPE_KEY", "")
+    r = _cliente().post("/pilot/empezar", json={"plan": "pro", "negocio": "Taller Rey",
+                                                 "email": "rey@x.com"})
+    assert r.status_code == 503 and "mensaje" in r.get_json()
+    assert pilot.listar_interesados()[0]["email"] == "rey@x.com"
+
+
+def test_endpoint_empezar_devuelve_url_de_stripe(monkeypatch):
+    capt = {}
+
+    def falso(slug, plan, email="", success_url=None, cancel_url=None):
+        capt.update(slug=slug, plan=plan, success=success_url, cancel=cancel_url)
+        return "https://checkout.stripe.com/c/pay/test"
+
+    monkeypatch.setattr(cobro, "crear_checkout", falso)
+    r = _cliente().post("/pilot/empezar", json={"plan": "basico", "negocio": "Spa Luz",
+                                                 "email": "luz@x.com"})
+    assert r.status_code == 200
+    assert r.get_json()["url"].startswith("https://checkout.stripe.com/")
+    assert capt["plan"] == "basico" and "/pilot/gracias?ref=" in capt["success"]
+    assert capt["cancel"].endswith("/pilot#precios")
+
+
+def test_endpoint_empezar_rechaza_datos_malos():
+    r = _cliente().post("/pilot/empezar", json={"plan": "pro", "negocio": "", "email": "a@b.com"})
+    assert r.status_code == 400
+
+
+def test_pagina_gracias_escapa_ref():
+    html = _cliente().get("/pilot/gracias?ref=<script>").get_data(as_text=True)
+    assert "<script>" not in html.split("<body>")[1]
+
+
+# --------------------------- Demo de Miami ---------------------------
+
+def test_demo_miami_carga_y_da_precios_en_dolares():
+    import json
+
+    import nexus_recepcionista as recep
+    import onboarding_recepcion
+    onboarding_recepcion.onboard(json.load(open("docs/demo_miami.json", encoding="utf-8")))
+    n = saas.obtener_negocio("demo-miami")
+    txt = recep.formato_presupuesto(recep.estimar_precio_en(n, "mantenimiento preventivo", 2))
+    assert "$208" in txt and "€" not in txt
+    txt = recep.formato_presupuesto(recep.estimar_precio_en(n, "instalación de mini-split"))
+    assert "$1,350" in txt and "$2,250" in txt
+
+
+def test_sembrar_demo_no_mezcla_servicios_en_una_demo_existente():
+    import json
+
+    import onboarding_recepcion
+    onboarding_recepcion.onboard(json.load(open("docs/demo_miami.json", encoding="utf-8")))
+    antes = [s["nombre"] for s in saas.obtener_negocio("demo-miami")["servicios"]]
+    pilot.sembrar_demo("demo-miami")
+    despues = [s["nombre"] for s in saas.obtener_negocio("demo-miami")["servicios"]]
+    assert antes == despues and "limpieza de casa" not in despues

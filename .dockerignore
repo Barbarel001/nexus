@@ -21,3 +21,5 @@ token.json
 backups/
 nexus_nt_sim/
 documentos/
+.env
+secrets/

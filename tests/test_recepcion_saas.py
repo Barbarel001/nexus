@@ -31,7 +31,7 @@ def test_slugify():
 def test_crear_negocio_defaults():
     n = saas.crear_negocio("Limpiezas Sol")
     assert n["slug"] == "limpiezas-sol"
-    assert n["moneda"] == "€" and n["idioma"] == "es"
+    assert n["moneda"] == "$" and n["idioma"] == "es"
     assert n["activo"] is True
     assert n["servicios"] == [] and n["faq"] == []
 

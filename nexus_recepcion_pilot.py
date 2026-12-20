@@ -38,7 +38,7 @@ DEMO_SLUG = os.environ.get("NEXUS_PILOT_DEMO_SLUG") or "demo"
 PILOT_TOKEN = os.environ.get("NEXUS_PILOT_TOKEN") or ""
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_TIPOS_EVENTO = ("landing", "demo_click", "interes")
+_TIPOS_EVENTO = ("landing", "demo_click", "interes", "checkout")
 
 
 # --------------------------- Base de datos ---------------------------
@@ -146,6 +146,43 @@ def _avisar_interes(fila: dict) -> bool:
     return False
 
 
+# --------------------------- Empezar (alta + pago) ---------------------------
+
+def _slug_libre(nombre: str) -> str:
+    """Slug derivado del nombre que no choque con ningun negocio existente."""
+    base = saas.slugify(nombre)[:40]
+    slug, i = base, 2
+    while saas.obtener_negocio(slug) is not None:
+        slug, i = f"{base}-{i}", i + 1
+    return slug
+
+
+def empezar(plan: str, negocio: str, email: str, nombre: str = "") -> dict:
+    """Da de alta un negocio NUEVO desde la landing, listo para pagar.
+
+    - Guarda al dueño como interesado (el lead no se pierde aunque no pague).
+    - Crea el negocio INACTIVO (activo=0): el webhook de Stripe lo activa al pagar.
+      Nunca reutiliza un negocio existente (el slug siempre es nuevo).
+    Devuelve {slug, plan}. Lanza ValueError si falta algo o el plan no existe."""
+    import nexus_recepcion_cobro as cobro
+    plan = (plan or "").strip().lower()
+    if plan not in cobro.PLANES:
+        raise ValueError("Elige un plan.")
+    negocio = (negocio or "").strip()
+    if not negocio:
+        raise ValueError("Escribe el nombre de tu negocio.")
+    registrar_interes(email=email, nombre=nombre, negocio=negocio,
+                      mensaje=f"Plan elegido: {cobro.PLANES[plan]['nombre']}",
+                      origen=f"checkout:{plan}")
+    cobro.init()
+    slug = _slug_libre(negocio)
+    saas.crear_negocio(negocio, slug=slug, dueno_email=(email or "").strip().lower(),
+                       moneda="$")
+    saas.fijar_estado_cuenta(slug, activo=False, plan=plan)
+    registrar_evento("checkout", slug)
+    return {"slug": slug, "plan": plan}
+
+
 # --------------------------- Metricas del embudo ---------------------------
 
 def metricas() -> dict:
@@ -173,6 +210,7 @@ def metricas() -> dict:
             "interes": max(interes, con_interes),
             "tasa_demo": round(demo / landing, 3) if landing else 0.0,
             "tasa_interes": round(max(interes, con_interes) / landing, 3) if landing else 0.0,
+            "checkout": ev["checkout"],
         },
         "leads": {"total": total_leads, "cualificados": total_cual,
                   "tasa_cualificacion": round(total_cual / total_leads, 3) if total_leads else 0.0},
@@ -187,6 +225,10 @@ def sembrar_demo(slug: str = None) -> dict:
     limpieza con tarifas y FAQ, para que /r/<slug> funcione al instante."""
     slug = slug or DEMO_SLUG
     negocio = saas.obtener_negocio(slug)
+    if negocio is not None and negocio.get("servicios"):
+        # Ya hay una demo con tarifas (p. ej. la de Miami cargada con onboarding):
+        # no la tocamos, o le mezclariamos los servicios de limpieza.
+        return negocio
     if negocio is None:
         saas.crear_negocio("Limpiezas Demo", slug=slug, sector="limpieza",
                            zona="tu ciudad", horario="L-V 9:00-18:00", idioma="es")
@@ -230,6 +272,18 @@ label{{display:block;font-size:.9rem;margin:10px 0 4px}}
 input,textarea{{width:100%;padding:10px;border-radius:10px;border:1px solid #8886;background:transparent;color:inherit;font:inherit}}
 button{{margin-top:14px;padding:12px 22px;border:0;border-radius:12px;background:var(--acc);color:#fff;font-weight:600;cursor:pointer}}
 .ok{{color:#16a34a;font-weight:600}}
+.err{{color:#dc2626}}
+h2{{text-align:center;margin:48px 0 4px}}
+.planes{{display:grid;gap:12px;grid-template-columns:1fr;margin:20px 0}}
+@media(min-width:640px){{.planes{{grid-template-columns:1fr 1fr 1fr}}}}
+.plan{{background:var(--card);border-radius:14px;padding:20px;display:flex;flex-direction:column;border:2px solid transparent}}
+.plan.dest{{border-color:var(--acc)}}
+.plan h3{{margin:0}}
+.precio{{font-size:1.8rem;font-weight:700;margin:6px 0 10px}}
+.plan ul{{margin:0 0 16px;padding-left:18px;color:var(--muted);font-size:.95rem;flex:1}}
+.plan button{{margin-top:0;width:100%}}
+.centro{{text-align:center}}
+select{{width:100%;padding:10px;border-radius:10px;border:1px solid #8886;background:transparent;color:inherit;font:inherit}}
 small{{color:var(--muted)}}
 </style></head><body>
 <div class="hero"><div class="wrap">
@@ -237,7 +291,7 @@ small{{color:var(--muted)}}
 <p class="sub">Contesta las preguntas de siempre, da presupuestos con TUS precios (nunca inventados)
 y te pasa el cliente ya cualificado. Pensado para negocios pequeños.</p>
 <a class="cta" href="/pilot/ir-demo">Probar la demo</a>
-<a class="cta sec" href="#interes">Quiero probarlo en mi negocio</a>
+<a class="cta sec" href="#precios">Ver precios</a>
 </div></div>
 <div class="wrap">
 <div class="grid">
@@ -245,9 +299,22 @@ y te pasa el cliente ya cualificado. Pensado para negocios pequeños.</p>
 <div class="card"><h3>Precios que tu decides</h3><p>La IA nunca inventa una cifra: usa tus tarifas.</p></div>
 <div class="card"><h3>Leads cualificados</h3><p>Te avisa con el contacto y el servicio ya recogidos.</p></div>
 </div>
+<h2 id="precios">Precios</h2>
+<p class="centro"><small>Pago mensual. Cancela cuando quieras, sin permanencia.</small></p>
+<div class="planes">{planes}</div>
+<form id="fe" name="empezar">
+<h3 id="empezar">Empieza hoy</h3>
+<small>Pagas con tarjeta en Stripe (pago seguro). En menos de 24 h te escribimos para dejar tu recepcionista listo.</small>
+<label>Plan</label><select name="plan" id="plan">{opciones}</select>
+<label>Tu negocio *</label><input name="negocio" required autocomplete="organization">
+<label>Tu nombre</label><input name="nombre" autocomplete="name">
+<label>Email *</label><input name="email" type="email" required autocomplete="email">
+<button id="bpagar">Ir al pago</button>
+<p id="msge"></p>
+</form>
 <form id="f" name="interes">
-<h3 id="interes">¿Lo probamos en tu negocio?</h3>
-<small>Sin compromiso. Te preparamos tu recepcionista y te pasamos el enlace.</small>
+<h3 id="interes">¿Tienes dudas antes de pagar?</h3>
+<small>Escríbenos y te contestamos. Sin compromiso.</small>
 <label>Tu nombre</label><input name="nombre" autocomplete="name">
 <label>Tu negocio</label><input name="negocio" autocomplete="organization">
 <label>Email *</label><input name="email" type="email" required autocomplete="email">
@@ -266,7 +333,52 @@ f.addEventListener('submit',async e=>{{e.preventDefault();
  if(r.ok){{f.reset();msg.className='ok';msg.textContent=j.mensaje||'¡Gracias! Te escribimos pronto.';}}
  else{{msg.textContent=j.error||'Revisa el email e intentalo de nuevo.';}}
  }}catch(err){{msg.textContent='No se pudo enviar. Intentalo de nuevo.';}}}});
+document.querySelectorAll('[data-plan]').forEach(b=>b.addEventListener('click',()=>{{
+ document.getElementById('plan').value=b.dataset.plan;
+ document.getElementById('empezar').scrollIntoView({{behavior:'smooth'}});}}));
+const fe=document.getElementById('fe'),me=document.getElementById('msge'),bp=document.getElementById('bpagar');
+fe.addEventListener('submit',async e=>{{e.preventDefault();
+ const d=Object.fromEntries(new FormData(fe).entries());
+ bp.disabled=true;me.className='';me.textContent='Preparando el pago…';
+ try{{const r=await fetch('/pilot/empezar',{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(d)}});
+ const j=await r.json();
+ if(r.ok&&j.url){{location.href=j.url;return;}}
+ me.className=r.status===503?'ok':'err';
+ me.textContent=j.mensaje||j.error||'No se pudo iniciar el pago. Intentalo de nuevo.';
+ }}catch(err){{me.className='err';me.textContent='No se pudo conectar. Intentalo de nuevo.';}}
+ bp.disabled=false;}});
 </script></body></html>"""
+
+_GRACIAS = """<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>¡Pago recibido!</title>
+<style>:root{{color-scheme:light dark}}body{{font-family:system-ui,sans-serif;max-width:560px;margin:0 auto;padding:64px 16px;text-align:center;line-height:1.5}}
+a{{color:#2563eb}}</style></head><body>
+<h1>¡Gracias! Pago recibido ✅</h1>
+<p>En menos de 24 h te escribimos al email que nos diste para configurar tu
+recepcionista con tus servicios, precios y horario.</p>
+<p><small>Referencia: {ref}</small></p>
+<p><a href="/pilot">Volver</a></p>
+</body></html>"""
+
+
+def _html_planes() -> tuple:
+    """Tarjetas de precios y <option> del selector, a partir de cobro.PLANES."""
+    import html
+
+    import nexus_recepcion_cobro as cobro
+    tarjetas, opciones = [], []
+    for clave, p in cobro.PLANES.items():
+        dest = " dest" if clave == "pro" else ""
+        items = "".join(f"<li>{html.escape(x)}</li>" for x in p.get("incluye", []))
+        tarjetas.append(
+            f'<div class="plan{dest}"><h3>{html.escape(p["nombre"])}</h3>'
+            f'<div class="precio">{html.escape(p["precio"])}</div><ul>{items}</ul>'
+            f'<button type="button" data-plan="{clave}">Empezar con {html.escape(p["nombre"])}</button></div>')
+        sel = " selected" if clave == "pro" else ""
+        opciones.append(f'<option value="{clave}"{sel}>{html.escape(p["nombre"])} — '
+                        f'{html.escape(p["precio"])}</option>')
+    return "".join(tarjetas), "".join(opciones)
 
 
 def crear_blueprint():
@@ -275,6 +387,8 @@ def crear_blueprint():
         GET  /pilot/ir-demo        cuenta el clic y redirige a la demo (/r/<slug>)
         POST /pilot/evento/<tipo>  anota un evento del embudo
         POST /pilot/interes        guarda el interes del dueño
+        POST /pilot/empezar        alta del negocio + sesion de Stripe -> {url}
+        GET  /pilot/gracias        vuelta de Stripe tras pagar
         GET  /pilot/metricas       embudo + leads (protegible con NEXUS_PILOT_TOKEN)
     """
     from flask import Blueprint, abort, jsonify, redirect, request
@@ -283,7 +397,8 @@ def crear_blueprint():
 
     @bp.get("/pilot")
     def landing():
-        return _LANDING.format()
+        planes, opciones = _html_planes()
+        return _LANDING.format(planes=planes, opciones=opciones)
 
     @bp.get("/pilot/ir-demo")
     def ir_demo():
@@ -292,7 +407,9 @@ def crear_blueprint():
 
     @bp.post("/pilot/evento/<tipo>")
     def evento(tipo):
-        registrar_evento(tipo)
+        # "checkout" solo lo anota el servidor al iniciar un pago real.
+        if tipo != "checkout":
+            registrar_evento(tipo)
         return jsonify({"ok": True})
 
     @bp.post("/pilot/interes")
@@ -308,6 +425,40 @@ def crear_blueprint():
         except ValueError as e:
             return jsonify({"error": str(e)}), 400
         return jsonify({"ok": True, "mensaje": "¡Gracias! Te escribimos pronto con tu recepcionista."})
+
+    @bp.post("/pilot/empezar")
+    def empezar_pago():
+        import nexus_recepcion_cobro as cobro
+        ip = (request.headers.get("X-Forwarded-For", request.remote_addr or "?")
+              .split(",")[0].strip())
+        if not saas.permitido(f"pilot-empezar|{ip}", limite=5, ventana=3600):
+            return jsonify({"error": "Demasiados intentos; intentalo mas tarde."}), 429
+        d = request.get_json(silent=True) or request.form.to_dict() or {}
+        try:
+            r = empezar(plan=d.get("plan", ""), negocio=d.get("negocio", ""),
+                        email=d.get("email", ""), nombre=d.get("nombre", ""))
+        except ValueError as e:
+            return jsonify({"error": str(e)}), 400
+        try:
+            url = cobro.crear_checkout(
+                r["slug"], r["plan"], (d.get("email") or "").strip(),
+                success_url=f"{cobro.BASE_URL}/pilot/gracias?ref={r['slug']}",
+                cancel_url=f"{cobro.BASE_URL}/pilot#precios")
+        except RuntimeError as e:
+            # Stripe sin configurar: el dueño ya quedo guardado como interesado.
+            nexus_util.log(f"pilot: checkout no disponible ({e})", "WARN")
+            return jsonify({"error": str(e), "mensaje":
+                            "¡Apuntado! El pago online no está activo ahora mismo; "
+                            "te escribimos hoy para completar el alta."}), 503
+        except Exception as e:
+            nexus_util.log(f"pilot: checkout {r['slug']} fallo: {e}", "ERROR")
+            return jsonify({"error": "No se pudo iniciar el pago. Te escribimos para completarlo."}), 502
+        return jsonify({"url": url, "slug": r["slug"]})
+
+    @bp.get("/pilot/gracias")
+    def gracias():
+        import html
+        return _GRACIAS.format(ref=html.escape((request.args.get("ref") or "")[:64]))
 
     @bp.get("/pilot/metricas")
     def ver_metricas():

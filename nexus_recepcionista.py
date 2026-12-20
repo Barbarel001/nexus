@@ -117,7 +117,7 @@ def configurar_negocio(**campos) -> dict:
             negocio[k] = v
     negocio.setdefault("servicios", [])
     negocio.setdefault("faq", [])
-    negocio.setdefault("moneda", "€")
+    negocio.setdefault("moneda", "$")
     negocio.setdefault("idioma", "es")
     guardar(datos)
     return negocio
@@ -234,7 +234,7 @@ def estimar_precio_en(negocio: dict, servicio_nombre: str, cantidad: float = Non
     """Igual que estimar_precio pero PURA: calcula sobre el `negocio` dado, sin tocar
     almacenamiento. La comparten el modo de un dueño y el multi-tenant.
     Nunca inventa un precio: si el servicio no esta tarifado, devuelve ok=False."""
-    moneda = (negocio or {}).get("moneda", "€")
+    moneda = (negocio or {}).get("moneda", "$")
     servicio = buscar_servicio_en((negocio or {}).get("servicios", []), servicio_nombre)
     if not servicio:
         return {"ok": False, "motivo": "servicio_no_tarifado", "consulta": servicio_nombre}
@@ -280,10 +280,15 @@ def formato_presupuesto(est: dict) -> str:
         return ("No tengo una tarifa cerrada para eso; anoto tu solicitud y el "
                 "responsable te confirma el precio.")
     m = est["moneda"]
+
+    def _cifra(x) -> str:
+        # Dolar delante y con separador de miles ($1,800); otras monedas, detras (80 €).
+        return f"${x:,.0f}" if m == "$" and float(x).is_integer() else (
+            f"${x:,.2f}" if m == "$" else f"{x:g} {m}")
     if est["desde"] == est["hasta"]:
-        cuerpo = f"{est['desde']:g} {m}"
+        cuerpo = _cifra(est["desde"])
     else:
-        cuerpo = f"entre {est['desde']:g} y {est['hasta']:g} {m}"
+        cuerpo = f"entre {_cifra(est['desde'])} y {_cifra(est['hasta'])}"
     extra = f" ({est['notas']})" if est.get("notas") else ""
     return f"Presupuesto orientativo para {est['servicio']}: {cuerpo}{extra}."
 

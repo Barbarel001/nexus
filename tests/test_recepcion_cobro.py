@@ -184,3 +184,26 @@ def test_estado_endpoint(cliente_web):
     saas.crear_negocio("A", slug="a")
     r = cliente_web.get("/billing/a/estado")
     assert r.status_code == 200 and "activo" in r.get_json()
+
+
+# --------------------------- Regresiones de la revision ---------------------------
+
+def test_no_checkout_sobre_suscripcion_activa(monkeypatch):
+    saas.crear_negocio("Victima", slug="victima")
+    cobro.procesar_evento({"type": "checkout.session.completed", "data": {"object": {
+        "customer": "cus_v", "subscription": "sub_v",
+        "metadata": {"negocio": "victima", "plan": "pro"}}}})
+    monkeypatch.setattr(cobro, "STRIPE_KEY", "sk_test_x")
+    with pytest.raises(ValueError):
+        cobro.crear_checkout("victima", "basico")
+
+
+def test_webhook_no_reasigna_suscripcion_activa():
+    saas.crear_negocio("Victima", slug="victima")
+    ev = {"type": "checkout.session.completed", "data": {"object": {
+        "customer": "cus_v", "subscription": "sub_v",
+        "metadata": {"negocio": "victima", "plan": "pro"}}}}
+    cobro.procesar_evento(ev)
+    ev["data"]["object"].update(customer="cus_atacante", subscription="sub_atacante")
+    assert "ignorado" in cobro.procesar_evento(ev)
+    assert cobro.estado_cobro("victima")["stripe_subscription_id"] == "sub_v"

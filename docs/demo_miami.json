@@ -1,0 +1,41 @@
+{
+  "slug": "demo-miami",
+  "nombre": "Cool Breeze AC (demo)",
+  "sector": "aire acondicionado y refrigeración",
+  "zona": "Miami-Dade y Broward",
+  "horario": "Lunes a sábado de 7:00 a 19:00; emergencias 24/7",
+  "idioma": "es",
+  "moneda": "$",
+  "politica": "Precios orientativos; el técnico confirma el precio final tras el diagnóstico. Atendemos en español e inglés.",
+  "password": "demo-cambia-esta-clave",
+  "servicios": [
+    {"nombre": "diagnóstico de aire acondicionado", "base": 89,
+     "notas": "se descuenta del precio si haces la reparación con nosotros"},
+    {"nombre": "mantenimiento preventivo", "base": 129, "por_unidad": 79,
+     "unidad": "equipo", "unidades_incluidas": 1,
+     "notas": "limpieza de serpentines, revisión de presión y drenaje"},
+    {"nombre": "recarga de refrigerante", "base": 150, "por_unidad": 85,
+     "unidad": "libra", "unidades_incluidas": 1, "margen": 0.15,
+     "notas": "R-410A; incluye prueba de fugas básica"},
+    {"nombre": "limpieza de ductos", "base": 350, "margen": 0.3,
+     "notas": "según tamaño de la vivienda"},
+    {"nombre": "instalación de mini-split", "base": 1800, "margen": 0.25,
+     "notas": "equipo e instalación; varía según BTU y obra"},
+    {"nombre": "visita de emergencia fuera de horario", "base": 149,
+     "notas": "noches, domingos y festivos; más el coste de la reparación"}
+  ],
+  "faq": [
+    {"pregunta": "¿Qué zonas cubren? / What areas do you cover?",
+     "respuesta": "Miami-Dade y Broward. We cover Miami-Dade and Broward."},
+    {"pregunta": "¿Atienden emergencias? / Do you do emergencies?",
+     "respuesta": "Sí, 24/7. Fuera de horario la visita de emergencia tiene un recargo. Yes, 24/7 with an after-hours fee."},
+    {"pregunta": "¿Cuánto tardan en venir?",
+     "respuesta": "Normalmente el mismo día o al día siguiente; las emergencias, lo antes posible."},
+    {"pregunta": "¿Trabajan con todas las marcas?",
+     "respuesta": "Sí: Carrier, Trane, Goodman, Lennox, Rheem, mini-splits y más."},
+    {"pregunta": "¿Tienen garantía?",
+     "respuesta": "Sí, las reparaciones tienen garantía de mano de obra; el técnico te da los detalles por escrito."},
+    {"pregunta": "¿Cómo se paga?",
+     "respuesta": "Tarjeta, Zelle o efectivo al terminar el trabajo."}
+  ]
+}

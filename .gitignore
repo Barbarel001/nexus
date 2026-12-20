@@ -39,3 +39,6 @@ __pycache__/
 venv/
 .pytest_cache/
 *.egg-info/
+
+# Claves (cuenta de servicio de Google, etc.)
+secrets/

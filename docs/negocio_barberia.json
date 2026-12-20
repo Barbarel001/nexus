@@ -5,7 +5,7 @@
   "zona": "Valencia",
   "horario": "M-S 10:00-20:00",
   "idioma": "es",
-  "moneda": "€",
+  "moneda": "$",
   "telefono_aviso": "",
   "dueno_email": "hola@estilonorte.es",
   "password": "cambia-esta-clave",
@@ -18,5 +18,12 @@
   "faq": [
     {"pregunta": "¿Hace falta cita?", "respuesta": "Puedes venir sin cita, pero con reserva no esperas."},
     {"pregunta": "¿Qué horario tenéis?", "respuesta": "De martes a sábado, de 10 a 20h."}
-  ]
+  ],
+  "reservas": {
+    "calendar_id": "hola@estilonorte.es",
+    "zona_horaria": "America/New_York",
+    "duracion_min": 30,
+    "horario": {"mar": ["10:00-20:00"], "mie": ["10:00-20:00"], "jue": ["10:00-20:00"],
+                "vie": ["10:00-20:00"], "sab": ["10:00-20:00"]}
+  }
 }
