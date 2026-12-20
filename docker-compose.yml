@@ -14,6 +14,7 @@ services:
       NEXUS_DB_PATH: /data/nexus.db
     volumes:
       - nexus_data:/data          # BD y datos persistentes
+      - ./secrets:/secrets:ro     # clave de la cuenta de servicio de Google (reservas)
     expose:
       - "5000"
     healthcheck:

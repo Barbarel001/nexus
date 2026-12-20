@@ -89,6 +89,11 @@ tu-dominio.com {
 
 ## C) SaaS multiusuario (para vender)
 
+> **¿Vas a vender el Recepcionista IA?** Sigue la guía completa y paso a paso:
+> [`docs/DESPLIEGUE_PASO_A_PASO.md`](docs/DESPLIEGUE_PASO_A_PASO.md). Su webhook de
+> Stripe es `/billing/webhook` (el de abajo, `/api/stripe/webhook`, es para los planes
+> del asistente Nexus).
+
 Sobre la ruta B, añade cuentas y cobros:
 
 ```bash

@@ -4,8 +4,8 @@ FROM python:3.12-slim
 WORKDIR /app
 
 # Dependencias primero (mejor caché de capas).
-COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt gunicorn
+COPY requirements.txt requirements-google.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -r requirements-google.txt gunicorn
 
 # Código.
 COPY . .

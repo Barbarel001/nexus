@@ -112,6 +112,9 @@ if NEXUS_MULTIUSER:
     nexus_db.init()
 # Emails con acceso al panel de administración (coma-separados).
 NEXUS_ADMIN_EMAIL = {e.strip().lower() for e in nexus._env("NEXUS_ADMIN_EMAIL", "").replace(";", ",").split(",") if e.strip()}
+# Registro de cuentas: "0" lo cierra (solo los NEXUS_ADMIN_EMAIL pueden crear cuenta).
+# Recomendado en un servidor publico: cada cuenta chatea con TU clave de Anthropic.
+NEXUS_REGISTRO_ABIERTO = nexus._env("NEXUS_REGISTRO", "1").lower() not in ("0", "false", "no", "off")
 app.secret_key = nexus._env("NEXUS_SECRET", "") or os.urandom(24)
 app.permanent_session_lifetime = datetime.timedelta(days=30)
 # NEXUS_HTTPS=1 marca la cookie como Secure (solo se envía por HTTPS). Actívalo en
@@ -182,6 +185,18 @@ CSRF_COOKIE = "nexus_csrf"
 # login/registro son previos a la sesion y ya estan cubiertos por SameSite=Lax.
 CSRF_EXENTAS = {"stripe_webhook", "health", "login", "register", "login_2fa"}
 
+# Recepcionista SaaS: superficie PUBLICA (landing, chat del cliente, webhooks de
+# Stripe/Twilio, panel del dueño). No usa las cuentas de Nexus: cada blueprint trae
+# su propia proteccion (firma del webhook, contraseña + cookie SameSite del panel,
+# limite por IP). Sin esta exencion, con NEXUS_MULTIUSER=1 (lo que fuerza
+# docker-compose) todo redirigia a /login y Stripe no podia activar los negocios.
+RECEPCION_PUBLICOS = {"recepcion_saas", "recepcion_pilot", "recepcion_panel",
+                      "recepcion_cobro", "recepcion_whatsapp"}
+
+
+def _es_recepcion_publica() -> bool:
+    return request.blueprint in RECEPCION_PUBLICOS
+
 
 def _csrf_token() -> str:
     tok = session.get("_csrf")
@@ -203,7 +218,7 @@ def _guardia_csrf():
         return None
     if request.method in ("GET", "HEAD", "OPTIONS"):
         return None
-    if request.endpoint in CSRF_EXENTAS:
+    if request.endpoint in CSRF_EXENTAS or _es_recepcion_publica():
         return None
     if not _csrf_valido():
         return jsonify({"error": "CSRF token invalido o ausente"}), 403
@@ -324,7 +339,7 @@ def _guardia_acceso():
         return None
     if request.endpoint in ("login", "register", "login_2fa", "landing", "landing_en",
                             "stripe_webhook", "health", "icon192", "icon512",
-                            "manifest") or session.get("auth"):
+                            "manifest") or session.get("auth") or _es_recepcion_publica():
         return None
     if request.path.startswith("/api/"):
         return jsonify({"error": "no autorizado"}), 401
@@ -391,6 +406,11 @@ def login():
 def register():
     if not NEXUS_MULTIUSER:
         return redirect("/login")
+    email = (request.form.get("email", "") or "").strip().lower()
+    if not NEXUS_REGISTRO_ABIERTO and email not in NEXUS_ADMIN_EMAIL:
+        s = _login_t()
+        return render_template_string(MULTIUSER_LOGIN_HTML, error="Registro cerrado.",
+                                      modo_sub=s["crear"], s=s, lang=_idioma()), 403
     try:
         u = nexus_db.crear_usuario(request.form.get("email", ""), request.form.get("password", ""))
     except ValueError as e:
