@@ -225,6 +225,10 @@ def sembrar_demo(slug: str = None) -> dict:
     limpieza con tarifas y FAQ, para que /r/<slug> funcione al instante."""
     slug = slug or DEMO_SLUG
     negocio = saas.obtener_negocio(slug)
+    if negocio is not None and negocio.get("servicios"):
+        # Ya hay una demo con tarifas (p. ej. la de Miami cargada con onboarding):
+        # no la tocamos, o le mezclariamos los servicios de limpieza.
+        return negocio
     if negocio is None:
         saas.crear_negocio("Limpiezas Demo", slug=slug, sector="limpieza",
                            zona="tu ciudad", horario="L-V 9:00-18:00", idioma="es")

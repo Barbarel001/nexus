@@ -225,3 +225,29 @@ def test_endpoint_empezar_rechaza_datos_malos():
 def test_pagina_gracias_escapa_ref():
     html = _cliente().get("/pilot/gracias?ref=<script>").get_data(as_text=True)
     assert "<script>" not in html.split("<body>")[1]
+
+
+# --------------------------- Demo de Miami ---------------------------
+
+def test_demo_miami_carga_y_da_precios_en_dolares():
+    import json
+
+    import nexus_recepcionista as recep
+    import onboarding_recepcion
+    onboarding_recepcion.onboard(json.load(open("docs/demo_miami.json", encoding="utf-8")))
+    n = saas.obtener_negocio("demo-miami")
+    txt = recep.formato_presupuesto(recep.estimar_precio_en(n, "mantenimiento preventivo", 2))
+    assert "$208" in txt and "€" not in txt
+    txt = recep.formato_presupuesto(recep.estimar_precio_en(n, "instalación de mini-split"))
+    assert "$1,350" in txt and "$2,250" in txt
+
+
+def test_sembrar_demo_no_mezcla_servicios_en_una_demo_existente():
+    import json
+
+    import onboarding_recepcion
+    onboarding_recepcion.onboard(json.load(open("docs/demo_miami.json", encoding="utf-8")))
+    antes = [s["nombre"] for s in saas.obtener_negocio("demo-miami")["servicios"]]
+    pilot.sembrar_demo("demo-miami")
+    despues = [s["nombre"] for s in saas.obtener_negocio("demo-miami")["servicios"]]
+    assert antes == despues and "limpieza de casa" not in despues
