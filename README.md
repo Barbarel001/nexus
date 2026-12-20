@@ -417,6 +417,20 @@ back to a lead for the owner if the calendar call fails.
 - Works on both web chat and WhatsApp. Slot math is pure and unit-tested; the calendar
   sits behind a swappable backend.
 
+### Missed call → WhatsApp/SMS (Twilio Voice)
+
+`nexus_recepcion_llamadas.py`: when a customer calls and nobody picks up, the customer
+instantly gets a WhatsApp (approved template) or SMS, and the receptionist takes over on
+the existing WhatsApp channel. The owner sees the missed call as a lead in their panel.
+
+- **Mode A** — the Twilio number is the business number: calls are forwarded to the
+  owner's cell (`<Dial>`); `no-answer` / `busy` / `failed` / `canceled` trigger the text.
+  Calls keep being forwarded even if the business stops paying.
+- **Mode B** — conditional call forwarding from the owner's existing number: every call
+  that reaches Twilio is already a missed one.
+- Twilio voice webhook: `POST /voz/entrante` (signature-verified). One text per caller and
+  business every 12 h; hidden caller IDs are skipped.
+
 This closes the SaaS loop (foundation → pilot → owner dashboard → billing).
 
 ### WhatsApp channel (Twilio)

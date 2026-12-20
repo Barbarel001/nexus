@@ -12,6 +12,7 @@ c = nexus_web.app.test_client()
 out = []
 for m, p in [("get", "/pilot"), ("get", "/r/demo"), ("post", "/billing/webhook"),
              ("post", "/pilot/empezar"), ("post", "/wa/webhook"), ("get", "/panel/demo"),
+             ("post", "/voz/entrante"),
              ("get", "/"), ("post", "/api/chat")]:
     r = getattr(c, m)(p)
     out.append(f"{m.upper()} {p} {r.status_code} {r.headers.get('Location', '')}")
@@ -35,6 +36,7 @@ def test_rutas_publicas_con_login_activo(tmp_path):
     assert res["POST /billing/webhook"][0] == "400"       # firma invalida, pero llega
     assert res["POST /pilot/empezar"][0] == "400"         # faltan datos, pero llega
     assert res["POST /wa/webhook"][0] != "302"
+    assert res["POST /voz/entrante"][0] == "200"          # TwiML, sin login
     assert res["GET /panel/demo"][1:] != ["/login"]
     # Nexus (asistente personal) sigue protegido.
     assert res["GET /"][1] == "/login"

@@ -147,6 +147,10 @@ if nexus._env("NEXUS_RECEPCION_SAAS", "0").lower() in ("1", "true", "yes", "on")
     import nexus_recepcion_whatsapp as recepcion_whatsapp
     recepcion_whatsapp.init()
     app.register_blueprint(recepcion_whatsapp.crear_blueprint())
+    # Llamada perdida -> WhatsApp/SMS (Twilio Voice): no perder al cliente que llama.
+    import nexus_recepcion_llamadas as recepcion_llamadas
+    recepcion_llamadas.init()
+    app.register_blueprint(recepcion_llamadas.crear_blueprint())
 
 # --- Límite de intentos de login (anti fuerza bruta), en memoria por IP ---
 _LOGIN_LIMITE = int(nexus._env("NEXUS_LOGIN_LIMITE", "8"))   # intentos
@@ -191,7 +195,7 @@ CSRF_EXENTAS = {"stripe_webhook", "health", "login", "register", "login_2fa"}
 # limite por IP). Sin esta exencion, con NEXUS_MULTIUSER=1 (lo que fuerza
 # docker-compose) todo redirigia a /login y Stripe no podia activar los negocios.
 RECEPCION_PUBLICOS = {"recepcion_saas", "recepcion_pilot", "recepcion_panel",
-                      "recepcion_cobro", "recepcion_whatsapp"}
+                      "recepcion_cobro", "recepcion_whatsapp", "recepcion_llamadas"}
 
 
 def _es_recepcion_publica() -> bool:

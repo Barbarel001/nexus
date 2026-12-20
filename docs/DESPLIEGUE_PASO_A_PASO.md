@@ -215,6 +215,40 @@ Instagram o Google Business) y su panel `https://tu-dominio.com/panel/<slug>`.
 5. **Prueba primero con tu propio calendario**: pide una cita en `/r/<slug>` y mira
    que aparezca.
 
+## Paso 10b *(opcional)* — Llamada perdida → WhatsApp/SMS (30 min + aprobaciones)
+
+Cuando el cliente llama y el negocio no contesta, le llega un mensaje al instante y
+el recepcionista sigue la conversación por WhatsApp.
+
+1. **Twilio:** crea cuenta, compra un **número de EE. UU. con voz y SMS** (código 305/786
+   si quieres que parezca local). Copia *Account SID* y *Auth Token* al `.env`:
+
+   ```ini
+   NEXUS_TWILIO_ACCOUNT_SID=AC...
+   NEXUS_TWILIO_AUTH_TOKEN=...
+   ```
+
+2. En el número: *Voice → A call comes in → Webhook (POST)*
+   `https://tu-dominio.com/voz/entrante`. Para WhatsApp, *Messaging* →
+   `https://tu-dominio.com/wa/webhook`.
+3. **Elige cómo llegan las llamadas** (bloque `"llamadas"` del JSON del cliente):
+   - **Modo A (recomendado):** el número Twilio pasa a ser el del negocio y pones
+     `"reenviar_a"` = su móvil. Si no contesta en 20 s, se le escribe al cliente.
+   - **Modo B:** el negocio conserva su número y activa en su operador el *desvío si
+     no contesto* hacia el número Twilio (en EE. UU. suele ser `*71` + número; depende
+     del operador). Deja `"reenviar_a"` vacío.
+4. **Permisos para escribir primero** (aquí está la espera real):
+   - **WhatsApp:** registra el número como remitente de WhatsApp en Twilio y crea una
+     **plantilla** (*Content Template Builder*) del tipo: *"Hola, te escribimos de
+     {{1}}. Vimos tu llamada y no pudimos contestar. ¿En qué te ayudamos?"*. Cuando
+     Meta la apruebe, pon su `HX...` en `"wa_template_sid"`. Sin plantilla aprobada,
+     WhatsApp no deja escribir primero.
+   - **SMS:** en EE. UU. hay que registrar la marca y la campaña **A2P 10DLC** en
+     Twilio. Sin ese registro los SMS se bloquean. Puede tardar días o semanas:
+     **empiézalo cuanto antes**.
+   - Con `"canal": "auto"` se intenta WhatsApp y, si falla, SMS.
+5. Prueba llamando desde tu móvil y sin contestar.
+
 ## Paso 11 — Copias de seguridad (5 min, no te lo saltes)
 
 Toda la información (negocios, leads, reservas) está en una base SQLite dentro del
