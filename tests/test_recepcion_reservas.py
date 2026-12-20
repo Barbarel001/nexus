@@ -222,3 +222,58 @@ def test_onboarding_configura_reservas():
     cfg = res.obtener_config("barberia-sol")
     assert cfg["calendar_id"] == "sol@gmail.com" and cfg["duracion_min"] == 45
     assert cfg["zona_horaria"] == "America/New_York"
+
+
+# --------------------------- Regresiones de la revision ---------------------------
+
+def test_tope_en_servidor_por_contacto_aunque_cambie_la_sesion(monkeypatch):
+    _negocio_con_reservas(CalendarioFalso())
+    monkeypatch.setattr(res, "_ahora", lambda tz: AHORA)
+    for h in ("10:00", "11:00"):
+        # Cada llamada con un estado NUEVO (como un sid nuevo del navegador).
+        ej = saas._ejecutor_de("barberia", saas.obtener_negocio("barberia"), {}, 3)
+        assert "confirmada" in ej("reservar_cita", {"fecha": "2027-01-04", "hora": h,
+                                                     "contacto": "spam@x.com"})
+    ej = saas._ejecutor_de("barberia", saas.obtener_negocio("barberia"), {}, 3)
+    assert "Ya tienes citas" in ej("reservar_cita", {"fecha": "2027-01-04", "hora": "12:00",
+                                                      "contacto": "spam@x.com"})
+
+
+def test_tope_en_servidor_por_ip_aunque_cambie_el_contacto(monkeypatch):
+    _negocio_con_reservas(CalendarioFalso())
+    monkeypatch.setattr(res, "_ahora", lambda tz: AHORA)
+    for i, h in enumerate(("10:00", "11:00")):
+        ej = saas._ejecutor_de("barberia", saas.obtener_negocio("barberia"),
+                               {"origen": "1.2.3.4"}, 3)
+        assert "confirmada" in ej("reservar_cita", {"fecha": "2027-01-04", "hora": h,
+                                                     "contacto": f"c{i}@x.com"})
+    ej = saas._ejecutor_de("barberia", saas.obtener_negocio("barberia"), {"origen": "1.2.3.4"}, 3)
+    assert "Ya tienes citas" in ej("reservar_cita", {"fecha": "2027-01-04", "hora": "12:00",
+                                                      "contacto": "otro@x.com"})
+
+
+def test_dos_clientes_a_la_vez_no_se_quedan_la_misma_hora():
+    import threading
+    import time
+
+    class Lento(CalendarioFalso):
+        def ocupado(self, *a):
+            r = super().ocupado(*a)
+            time.sleep(0.05)   # abre la ventana de carrera
+            return r
+
+    cal = Lento()
+    _negocio_con_reservas(cal)
+    resultados = []
+
+    def intento(i):
+        try:
+            res.reservar("barberia", "2027-01-04", "10:00", contacto=f"c{i}@x.com", ahora=AHORA)
+            resultados.append("ok")
+        except ValueError:
+            resultados.append("ocupada")
+
+    hilos = [threading.Thread(target=intento, args=(i,)) for i in range(4)]
+    [h.start() for h in hilos]
+    [h.join() for h in hilos]
+    assert resultados.count("ok") == 1 and len(cal.creados) == 1

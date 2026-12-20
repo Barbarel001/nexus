@@ -314,8 +314,10 @@ def twiml_decir(texto: str, idioma: str = "es-MX") -> str:
 TWIML_COLGAR = '<?xml version="1.0" encoding="UTF-8"?><Response><Hangup/></Response>'
 
 
-def procesar_entrante(destino: str, origen: str, base_url: str) -> str:
-    """Llamada entrante a un numero Twilio. Devuelve TwiML."""
+def procesar_entrante(destino: str, origen: str) -> str:
+    """Llamada entrante a un numero Twilio. Devuelve TwiML. El action del <Dial> es
+    RELATIVO: Twilio lo resuelve contra la URL a la que llamo (no depende de
+    NEXUS_BASE_URL, que si faltara apuntaria a localhost)."""
     slug = negocio_por_voz(destino)
     cfg = obtener_config(slug) if slug else None
     if not cfg:
@@ -323,7 +325,7 @@ def procesar_entrante(destino: str, origen: str, base_url: str) -> str:
     negocio = saas.obtener_negocio(slug)
     if cfg["reenviar_a"]:
         # Modo A: pasar la llamada al dueño. Aunque el negocio no pague, se pasa.
-        return twiml_dial(cfg["reenviar_a"], cfg["timeout"], f"{base_url}/voz/fin",
+        return twiml_dial(cfg["reenviar_a"], cfg["timeout"], "/voz/fin",
                           caller_id=_tel(origen))
     # Modo B: llega por desvio condicional -> ya es una llamada perdida.
     r = registrar_perdida(slug, origen, "desvio")
@@ -363,12 +365,8 @@ def crear_blueprint():
     def _firma_ok(params: dict) -> bool:
         if not wa.AUTH_TOKEN:
             return True   # pruebas locales sin token (como el webhook de WhatsApp)
-        return wa.verificar_firma(request.url, params,
+        return wa.verificar_firma(wa.url_publica(request), params,
                                   request.headers.get("X-Twilio-Signature", ""))
-
-    def _base_url() -> str:
-        import nexus_recepcion_cobro as cobro
-        return cobro.BASE_URL
 
     @bp.post("/voz/entrante")
     def entrante():
@@ -376,7 +374,7 @@ def crear_blueprint():
         if not _firma_ok(p):
             return Response(TWIML_COLGAR, status=403, mimetype="text/xml")
         try:
-            xml = procesar_entrante(p.get("To", ""), p.get("From", ""), _base_url())
+            xml = procesar_entrante(p.get("To", ""), p.get("From", ""))
         except Exception as e:
             nexus_util.log(f"llamadas: error en entrante: {e}", "ERROR")
             xml = twiml_decir("Ahora mismo no podemos atenderte.")

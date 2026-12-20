@@ -167,6 +167,11 @@ def procesar_evento(evento: dict) -> str:
         if not slug or saas.obtener_negocio(slug) is None:
             return "checkout sin negocio valido; ignorado."
         init()
+        previo = estado_cobro(slug) or {}
+        nueva = obj.get("subscription") or ""
+        if (previo.get("activo") and previo.get("stripe_subscription_id")
+                and nueva and nueva != previo["stripe_subscription_id"]):
+            return f"{slug}: ya tiene otra suscripcion activa; checkout ignorado (revisar en Stripe)."
         _set(slug, stripe_customer_id=obj.get("customer") or "",
              stripe_subscription_id=obj.get("subscription") or "",
              plan=plan or "pro", activo=1)
@@ -202,6 +207,11 @@ def crear_checkout(slug: str, plan: str, email: str = "",
     Lanza ValueError (plan/negocio) o RuntimeError (config) con motivo claro."""
     if saas.obtener_negocio(slug) is None:
         raise ValueError(f"No existe el negocio '{slug}'.")
+    est = estado_cobro(slug) or {}
+    if est.get("activo") and est.get("stripe_subscription_id"):
+        # Evita que un tercero pague sobre un negocio ajeno y le "robe" la suscripcion
+        # (el webhook reasignaria customer/subscription). Cambios de plan: en Stripe.
+        raise ValueError("Este negocio ya tiene una suscripcion activa.")
     p = PLANES.get((plan or "").lower())
     if not p:
         raise ValueError(f"Plan invalido: '{plan}'. Usa: {', '.join(PLANES)}.")

@@ -76,15 +76,15 @@ def test_configurar_valida():
 
 def test_entrante_pasa_la_llamada_al_dueno():
     _negocio()
-    xml = ll.procesar_entrante(VOZ, CLIENTE, "https://x.com")
-    assert "<Dial" in xml and MOVIL in xml and 'action="https://x.com/voz/fin"' in xml
+    xml = ll.procesar_entrante(VOZ, CLIENTE)
+    assert "<Dial" in xml and MOVIL in xml and 'action="/voz/fin"' in xml   # relativo
     assert f'callerId="{CLIENTE}"' in xml
 
 
 def test_entrante_se_pasa_aunque_el_negocio_no_pague(enviados):
     _negocio()
     saas.fijar_estado_cuenta("ac", activo=False)
-    assert "<Dial" in ll.procesar_entrante(VOZ, CLIENTE, "https://x.com")
+    assert "<Dial" in ll.procesar_entrante(VOZ, CLIENTE)
     # ...pero no se manda mensaje automatico.
     ll.procesar_fin_llamada(VOZ, CLIENTE, "no-answer")
     assert enviados == []
@@ -147,7 +147,7 @@ def test_canal_whatsapp_sin_plantilla_no_envia(enviados):
 
 def test_desvio_condicional_avisa_directamente(enviados):
     _negocio(reenviar="")
-    xml = ll.procesar_entrante(VOZ, CLIENTE, "https://x.com")
+    xml = ll.procesar_entrante(VOZ, CLIENTE)
     assert "<Dial" not in xml and "<Say" in xml
     assert len(enviados) == 1
 
@@ -224,3 +224,49 @@ def test_onboarding_configura_whatsapp_y_llamadas():
     assert r["llamadas"] is True
     assert wa.negocio_por_wa(VOZ) == "pool" and ll.negocio_por_voz(VOZ) == "pool"
     assert ll.obtener_config("pool")["reenviar_a"] == MOVIL
+
+
+# --------------------------- Regresiones de la revision ---------------------------
+
+def test_firma_valida_detras_de_caddy(enviados, monkeypatch):
+    """Twilio firma la URL publica https://; detras del proxy llega como http://."""
+    _negocio()
+    monkeypatch.setattr(wa, "AUTH_TOKEN", "tok")
+    monkeypatch.setenv("NEXUS_BASE_URL", "https://midominio.com")
+    datos = {"To": VOZ, "From": CLIENTE}
+    import base64
+    import hashlib
+    import hmac
+    base = "https://midominio.com/voz/entrante" + "".join(f"{k}{datos[k]}" for k in sorted(datos))
+    firma = base64.b64encode(hmac.new(b"tok", base.encode(), hashlib.sha1).digest()).decode()
+    r = _cliente().post("/voz/entrante", data=datos, base_url="http://nexus:5000",
+                        headers={"X-Twilio-Signature": firma})
+    assert r.status_code == 200 and b"<Dial" in r.data
+
+
+def test_firma_sin_base_url_usa_cabeceras_del_proxy(monkeypatch):
+    _negocio()
+    monkeypatch.setattr(wa, "AUTH_TOKEN", "tok")
+    monkeypatch.delenv("NEXUS_BASE_URL", raising=False)
+    datos = {"To": VOZ, "From": CLIENTE}
+    import base64
+    import hashlib
+    import hmac
+    base = "https://midominio.com/voz/entrante" + "".join(f"{k}{datos[k]}" for k in sorted(datos))
+    firma = base64.b64encode(hmac.new(b"tok", base.encode(), hashlib.sha1).digest()).decode()
+    r = _cliente().post("/voz/entrante", data=datos, base_url="http://midominio.com",
+                        headers={"X-Twilio-Signature": firma, "X-Forwarded-Proto": "https"})
+    assert r.status_code == 200
+
+
+def test_respuesta_por_sms_llega_al_recepcionista(monkeypatch):
+    """Negocio solo-SMS (sin WhatsApp): la respuesta al aviso entra por /wa/webhook."""
+    _negocio(con_wa=False, canal="sms", plantilla="")
+    monkeypatch.setattr(saas, "responder_cliente",
+                        lambda slug, msg, **kw: {"ok": True, "texto": f"atiende {slug}"})
+    from flask import Flask
+    app = Flask(__name__)
+    app.register_blueprint(wa.crear_blueprint())
+    r = app.test_client().post("/wa/webhook", data={"From": CLIENTE, "To": VOZ,
+                                                    "Body": "necesito arreglar el AC"})
+    assert b"atiende ac" in r.data

@@ -527,6 +527,7 @@ def crear_blueprint():
         ses = _SESIONES.setdefault(f"{slug}|{sid}",
                                    {"historial": [], "estado": recep.nuevo_estado(), "ts": 0})
         ses["ts"] = time.time()
+        ses["estado"]["origen"] = ip   # topes antispam por IP (p. ej. reservas)
         r = responder_cliente(slug, mensaje, historial=ses["historial"], estado=ses["estado"])
         return jsonify({"texto": r["texto"]})
 

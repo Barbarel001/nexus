@@ -35,6 +35,7 @@ import json
 import os
 import re
 import sqlite3
+import threading
 import uuid
 
 import nexus_db
@@ -57,6 +58,10 @@ HORARIO_DEFECTO = {"lun": ["09:00-18:00"], "mar": ["09:00-18:00"], "mie": ["09:0
                    "dom": []}
 MAX_HUECOS = 10          # huecos que se ofrecen por dia (no abrumar al cliente)
 MAX_RESERVAS_CONV = 2    # anti-spam: citas por conversacion
+MAX_RESERVAS_DIA = 2     # anti-spam en servidor: por negocio y contacto, y por origen
+                         # (IP o telefono), en 24 h. No depende de la sesion del navegador.
+_CANDADOS = {}           # slug -> Lock: comprobar hueco + crear evento sin carreras
+_CANDADOS_LOCK = threading.Lock()
 
 _TRAMO_RE = re.compile(r"^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$")
 _HORA_RE = re.compile(r"^(\d{1,2}):(\d{2})$")
@@ -95,6 +100,9 @@ def init() -> None:
             event_id TEXT DEFAULT '',
             estado TEXT DEFAULT 'confirmada')""")
         c.execute("CREATE INDEX IF NOT EXISTS idx_reservas_slug ON reservas(slug)")
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(reservas)").fetchall()}
+        if "origen" not in cols:
+            c.execute("ALTER TABLE reservas ADD COLUMN origen TEXT DEFAULT ''")
 
 
 def _validar_horario(horario: dict) -> dict:
@@ -310,15 +318,43 @@ def disponibilidad(slug: str, fecha: str, ahora: datetime.datetime = None) -> li
     return huecos_libres(cfg, dia, ocupados, ahora)
 
 
+def _candado(slug: str) -> threading.Lock:
+    with _CANDADOS_LOCK:
+        return _CANDADOS.setdefault(slug, threading.Lock())
+
+
+def _reservas_recientes(slug: str, campo: str, valor: str) -> int:
+    if not valor:
+        return 0
+    desde = (datetime.datetime.now() - datetime.timedelta(hours=24)).strftime("%Y-%m-%d %H:%M")
+    with _conn() as c:
+        row = c.execute(f"SELECT COUNT(*) AS n FROM reservas WHERE slug=? AND lower({campo})=? "
+                        "AND creado>=?", (slug, valor.lower(), desde)).fetchone()
+    return row["n"]
+
+
 def reservar(slug: str, fecha: str, hora: str, nombre: str = "", contacto: str = "",
-             servicio: str = "", ahora: datetime.datetime = None) -> dict:
+             servicio: str = "", ahora: datetime.datetime = None, origen: str = "") -> dict:
     """Crea la cita si la hora sigue libre. Devuelve la reserva. Lanza ValueError si
-    la hora no esta disponible o faltan datos, RuntimeError si el calendario falla."""
+    la hora no esta disponible, faltan datos o se supera el tope antispam;
+    RuntimeError si el calendario falla. `origen` = IP o telefono del cliente."""
     m = _HORA_RE.match((hora or "").strip())
     if not m:
         raise ValueError("Hora en formato HH:MM, por favor.")
-    if not (contacto or "").strip():
+    contacto = (contacto or "").strip()
+    if not contacto:
         raise ValueError("Necesito un telefono o email de contacto para la cita.")
+    init()
+    if (_reservas_recientes(slug, "contacto", contacto) >= MAX_RESERVAS_DIA
+            or _reservas_recientes(slug, "origen", origen) >= MAX_RESERVAS_DIA):
+        raise ValueError("Ya tienes citas reservadas hoy; para mas, te atendera el responsable.")
+    # Un candado por negocio: dos clientes no pueden quedarse la misma hora (la app
+    # corre en un solo proceso con varios hilos; ver wsgi.py).
+    with _candado(slug):
+        return _reservar_bloqueado(slug, fecha, m, nombre, contacto, servicio, ahora, origen)
+
+
+def _reservar_bloqueado(slug, fecha, m, nombre, contacto, servicio, ahora, origen) -> dict:
     cfg = obtener_config(slug)
     libres = disponibilidad(slug, fecha, ahora=ahora)
     hh, mm = int(m.group(1)), int(m.group(2))
@@ -333,12 +369,12 @@ def reservar(slug: str, fecha: str, hora: str, nombre: str = "", contacto: str =
     fila = {"id": uuid.uuid4().hex[:10], "slug": slug,
             "creado": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
             "inicio": elegido.isoformat(), "fin": fin.isoformat(),
-            "nombre": (nombre or "").strip(), "contacto": contacto.strip(),
+            "nombre": (nombre or "").strip(), "contacto": contacto,
             "servicio": (servicio or "").strip(), "event_id": event_id or "",
-            "estado": "confirmada"}
+            "estado": "confirmada", "origen": (origen or "")[:64]}
     with _conn() as c:
         c.execute("""INSERT INTO reservas(id, slug, creado, inicio, fin, nombre, contacto,
-                     servicio, event_id, estado) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                     servicio, event_id, estado, origen) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                   tuple(fila.values()))
     return fila
 
@@ -414,7 +450,7 @@ def ejecutores(slug: str, estado: dict, capturar_lead) -> dict:
             return "Ya he agendado tus citas; para mas cambios te atendera el responsable."
         datos = {k: (args.get(k) or "") for k in ("fecha", "hora", "nombre", "contacto", "servicio")}
         try:
-            r = reservar(slug, **datos)
+            r = reservar(slug, origen=estado.get("origen", ""), **datos)
         except ValueError as e:
             return f"{e} Consulta otra hora con ver_disponibilidad."
         except Exception as e:
