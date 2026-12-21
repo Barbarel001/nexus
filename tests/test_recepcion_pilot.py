@@ -143,19 +143,19 @@ def test_planes_en_dolares():
 
 
 def test_empezar_crea_negocio_inactivo_y_guarda_interes():
-    r = pilot.empezar(plan="pro", negocio="Barberia Miami", email="Ana@Correo.com",
+    r = pilot.empezar(plan=cobro.PLAN_UNICO, negocio="Barberia Miami", email="Ana@Correo.com",
                       nombre="Ana")
     n = saas.obtener_negocio(r["slug"])
-    assert n is not None and n["activo"] is False and n["plan"] == "pro"
+    assert n is not None and n["activo"] is False and n["plan"] == cobro.PLAN_UNICO
     assert n["moneda"] == "$" and n["dueno_email"] == "ana@correo.com"
     inter = pilot.listar_interesados()
-    assert inter[0]["origen"] == "checkout:pro"
+    assert inter[0]["origen"] == f"checkout:{cobro.PLAN_UNICO}"
     assert pilot.metricas()["embudo"]["checkout"] == 1
 
 
 def test_empezar_nunca_reutiliza_un_negocio_existente():
     saas.crear_negocio("Barberia Miami", slug="barberia-miami")
-    r = pilot.empezar(plan="basico", negocio="Barberia Miami", email="x@y.com")
+    r = pilot.empezar(plan=cobro.PLAN_UNICO, negocio="Barberia Miami", email="x@y.com")
     assert r["slug"] != "barberia-miami"
     # El negocio original sigue intacto.
     assert saas.obtener_negocio("barberia-miami")["activo"] is True
@@ -165,16 +165,23 @@ def test_empezar_valida_plan_negocio_y_email():
     with pytest.raises(ValueError):
         pilot.empezar(plan="gratis", negocio="X", email="x@y.com")
     with pytest.raises(ValueError):
-        pilot.empezar(plan="pro", negocio="  ", email="x@y.com")
+        pilot.empezar(plan="premium", negocio="X", email="x@y.com")  # plan viejo
     with pytest.raises(ValueError):
-        pilot.empezar(plan="pro", negocio="X", email="no-email")
+        pilot.empezar(plan=cobro.PLAN_UNICO, negocio="  ", email="x@y.com")
+    with pytest.raises(ValueError):
+        pilot.empezar(plan=cobro.PLAN_UNICO, negocio="X", email="no-email")
+
+
+def test_empezar_sin_plan_usa_la_oferta_unica():
+    r = pilot.empezar(plan="", negocio="Taller Rey", email="rey@x.com")
+    assert r["plan"] == cobro.PLAN_UNICO
 
 
 def test_pago_activa_el_negocio_via_webhook():
-    r = pilot.empezar(plan="premium", negocio="Limpiezas Sol", email="sol@x.com")
+    r = pilot.empezar(plan=cobro.PLAN_UNICO, negocio="Limpiezas Sol", email="sol@x.com")
     cobro.procesar_evento({"type": "checkout.session.completed", "data": {"object": {
         "customer": "cus_1", "subscription": "sub_1",
-        "metadata": {"negocio": r["slug"], "plan": "premium"}}}})
+        "metadata": {"negocio": r["slug"], "plan": cobro.PLAN_UNICO}}}})
     assert saas.obtener_negocio(r["slug"])["activo"] is True
 
 
@@ -187,15 +194,46 @@ def _cliente():
 
 def test_landing_muestra_precios_y_boton_de_pago():
     html = _cliente().get("/pilot").get_data(as_text=True)
-    for p in cobro.PLANES.values():
-        assert p["precio"] in html
-    assert "/pilot/empezar" in html and 'data-plan="pro"' in html
+    assert "$149/mes" in html and "$299 de instalación" in html
+    assert "/pilot/empezar" in html and f'data-plan="{cobro.PLAN_UNICO}"' in html
+    assert f'name="plan" id="plan" value="{cobro.PLAN_UNICO}"' in html
     assert "€" not in html
+
+
+def test_landing_ya_no_muestra_los_planes_viejos():
+    html = _cliente().get("/pilot").get_data(as_text=True)
+    for viejo in ("$99/mes", "$199/mes", "$299/mes", "Básico", "Premium", "<select"):
+        assert viejo not in html
+
+
+def test_landing_explica_instalacion_facturada_aparte(monkeypatch):
+    monkeypatch.delenv("NEXUS_PILOTO_CUPOS", raising=False)
+    monkeypatch.delenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", raising=False)
+    html = _cliente().get("/pilot").get_data(as_text=True)
+    assert "Hoy pagas el primer mes ($149)" in html
+    assert "te la facturamos aparte" in html
+
+
+def test_landing_explica_instalacion_en_el_pago(monkeypatch):
+    monkeypatch.delenv("NEXUS_PILOTO_CUPOS", raising=False)
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    html = _cliente().get("/pilot").get_data(as_text=True)
+    assert "Hoy pagas la instalación ($299) y el primer mes ($149)" in html
+    assert "facturamos aparte" not in html
+
+
+def test_landing_piloto_sin_instalacion(monkeypatch):
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "3")
+    html = _cliente().get("/pilot").get_data(as_text=True)
+    assert "Precio piloto: sin los $299 de instalación para los primeros 3 negocios" in html
+    assert "7 días de aviso" in html and "quedan 3 cupos" in html
+    assert "Hoy pagas la instalación" not in html
 
 
 def test_endpoint_empezar_sin_stripe_responde_503_pero_guarda_el_lead(monkeypatch):
     monkeypatch.setattr(cobro, "STRIPE_KEY", "")
-    r = _cliente().post("/pilot/empezar", json={"plan": "pro", "negocio": "Taller Rey",
+    r = _cliente().post("/pilot/empezar", json={"plan": cobro.PLAN_UNICO, "negocio": "Taller Rey",
                                                  "email": "rey@x.com"})
     assert r.status_code == 503 and "mensaje" in r.get_json()
     assert pilot.listar_interesados()[0]["email"] == "rey@x.com"
@@ -209,16 +247,17 @@ def test_endpoint_empezar_devuelve_url_de_stripe(monkeypatch):
         return "https://checkout.stripe.com/c/pay/test"
 
     monkeypatch.setattr(cobro, "crear_checkout", falso)
-    r = _cliente().post("/pilot/empezar", json={"plan": "basico", "negocio": "Spa Luz",
+    r = _cliente().post("/pilot/empezar", json={"plan": cobro.PLAN_UNICO, "negocio": "Spa Luz",
                                                  "email": "luz@x.com"})
     assert r.status_code == 200
     assert r.get_json()["url"].startswith("https://checkout.stripe.com/")
-    assert capt["plan"] == "basico" and "/pilot/gracias?ref=" in capt["success"]
+    assert capt["plan"] == cobro.PLAN_UNICO and "/pilot/gracias?ref=" in capt["success"]
     assert capt["cancel"].endswith("/pilot#precios")
 
 
 def test_endpoint_empezar_rechaza_datos_malos():
-    r = _cliente().post("/pilot/empezar", json={"plan": "pro", "negocio": "", "email": "a@b.com"})
+    r = _cliente().post("/pilot/empezar", json={"plan": cobro.PLAN_UNICO, "negocio": "",
+                                                 "email": "a@b.com"})
     assert r.status_code == 400
 
 

@@ -130,13 +130,148 @@ def test_crear_checkout_sin_stripe_lanza(monkeypatch):
     saas.crear_negocio("A", slug="a")
     monkeypatch.setattr(cobro, "STRIPE_KEY", "")
     with pytest.raises(RuntimeError):
-        cobro.crear_checkout("a", "pro")
+        cobro.crear_checkout("a", cobro.PLAN_UNICO)
 
 
 def test_crear_checkout_plan_invalido():
     saas.crear_negocio("A", slug="a")
     with pytest.raises(ValueError):
         cobro.crear_checkout("a", "inexistente")
+    # Los planes viejos ($99/$199/$299 al mes) ya no se venden.
+    for viejo in ("basico", "pro", "premium"):
+        with pytest.raises(ValueError):
+            cobro.crear_checkout("a", viejo)
+
+
+def test_oferta_unica_del_deck():
+    assert list(cobro.PLANES) == [cobro.PLAN_UNICO]
+    p = cobro.PLANES[cobro.PLAN_UNICO]
+    assert p["precio"] == "$149/mes" and p["instalacion"] == "$299"
+    assert p["price_env"] == "NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL"
+    assert p["instalacion_env"] == "NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION"
+
+
+class _RespuestaFalsa:
+    def __init__(self, cuerpo):
+        self._cuerpo = cuerpo
+
+    def read(self):
+        return self._cuerpo
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _capturar_checkout(monkeypatch):
+    """Sustituye la llamada a Stripe y devuelve un dict con los datos enviados."""
+    import urllib.parse
+    capt = {}
+    monkeypatch.delenv("NEXUS_PILOTO_CUPOS", raising=False)
+
+    def falso(req, timeout=None):
+        capt["url"] = req.full_url
+        capt["datos"] = urllib.parse.parse_qs(req.data.decode())
+        return _RespuestaFalsa(b'{"url": "https://checkout.stripe.com/c/pay/x"}')
+
+    monkeypatch.setattr(cobro.urllib.request, "urlopen", falso)
+    monkeypatch.setattr(cobro, "STRIPE_KEY", "sk_test_x")
+    return capt
+
+
+def test_checkout_solo_mensualidad_si_no_hay_precio_de_instalacion(monkeypatch):
+    saas.crear_negocio("A", slug="a")
+    capt = _capturar_checkout(monkeypatch)
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL", "price_mes")
+    monkeypatch.delenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", raising=False)
+    assert cobro.instalacion_en_checkout() is False
+    url = cobro.crear_checkout("a", cobro.PLAN_UNICO, "due@x.com")
+    assert url.startswith("https://checkout.stripe.com/")
+    d = capt["datos"]
+    assert d["mode"] == ["subscription"]
+    assert d["line_items[0][price]"] == ["price_mes"]
+    assert "line_items[1][price]" not in d
+    assert d["metadata[plan]"] == [cobro.PLAN_UNICO]
+
+
+def test_checkout_cobra_instalacion_y_mensualidad(monkeypatch):
+    saas.crear_negocio("A", slug="a")
+    capt = _capturar_checkout(monkeypatch)
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL", "price_mes")
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    assert cobro.instalacion_en_checkout() is True
+    cobro.crear_checkout("a", "")  # sin plan -> la oferta unica
+    d = capt["datos"]
+    assert d["line_items[0][price]"] == ["price_mes"]
+    assert d["line_items[1][price]"] == ["price_setup"]
+    assert d["line_items[1][quantity]"] == ["1"]
+
+
+def test_checkout_sin_precio_mensual_lanza(monkeypatch):
+    saas.crear_negocio("A", slug="a")
+    _capturar_checkout(monkeypatch)
+    monkeypatch.delenv("NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL", raising=False)
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    with pytest.raises(RuntimeError, match="NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL"):
+        cobro.crear_checkout("a", cobro.PLAN_UNICO)
+
+
+def _pagar(slug, sub):
+    saas.crear_negocio(slug.title(), slug=slug)
+    cobro.procesar_evento(_evento("checkout.session.completed", {
+        "customer": f"cus_{sub}", "subscription": sub, "metadata": {"negocio": slug}}))
+
+
+def test_cupos_piloto(monkeypatch):
+    monkeypatch.delenv("NEXUS_PILOTO_CUPOS", raising=False)
+    assert cobro.cupos_piloto() == 0 and cobro.cupos_piloto_libres() == 0
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "no-numero")
+    assert cobro.cupos_piloto() == 0
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "3")
+    saas.crear_negocio("Sin pagar", slug="sin-pagar")  # no cuenta: no ha pagado
+    assert cobro.cupos_piloto_libres() == 3
+    _pagar("uno", "sub_1")
+    _pagar("dos", "sub_2")
+    assert cobro.cupos_piloto_libres() == 1
+    _pagar("tres", "sub_3")
+    _pagar("cuatro", "sub_4")
+    assert cobro.cupos_piloto_libres() == 0
+
+
+def test_checkout_piloto_no_cobra_instalacion(monkeypatch):
+    saas.crear_negocio("A", slug="a")
+    capt = _capturar_checkout(monkeypatch)
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL", "price_mes")
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "3")
+    assert cobro.instalacion_en_checkout() is False
+    cobro.crear_checkout("a", cobro.PLAN_UNICO)
+    d = capt["datos"]
+    assert d["line_items[0][price]"] == ["price_mes"]
+    assert "line_items[1][price]" not in d
+    assert d["metadata[piloto]"] == ["1"]
+
+
+def test_checkout_cobra_instalacion_al_llenarse_el_piloto(monkeypatch):
+    capt = _capturar_checkout(monkeypatch)
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL", "price_mes")
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "1")
+    _pagar("primero", "sub_1")
+    saas.crear_negocio("Segundo", slug="segundo")
+    cobro.crear_checkout("segundo", cobro.PLAN_UNICO)
+    d = capt["datos"]
+    assert d["line_items[1][price]"] == ["price_setup"]
+    assert "metadata[piloto]" not in d
+
+
+def test_webhook_sin_plan_guarda_la_oferta_unica():
+    saas.crear_negocio("A", slug="a")
+    cobro.procesar_evento(_evento("checkout.session.completed", {
+        "customer": "cus_1", "subscription": "sub_1", "metadata": {"negocio": "a"}}))
+    assert cobro.estado_cobro("a")["plan"] == cobro.PLAN_UNICO
 
 
 # --------------------------- Endpoint (Flask) ---------------------------
@@ -172,7 +307,7 @@ def test_webhook_valido_procesa(cliente_web, monkeypatch):
 def test_checkout_endpoint_503_sin_stripe(cliente_web, monkeypatch):
     saas.crear_negocio("A", slug="a")
     monkeypatch.setattr(cobro, "STRIPE_KEY", "")
-    r = cliente_web.post("/billing/a/checkout", json={"plan": "pro"})
+    r = cliente_web.post("/billing/a/checkout", json={"plan": cobro.PLAN_UNICO})
     assert r.status_code == 503
 
 
@@ -195,7 +330,7 @@ def test_no_checkout_sobre_suscripcion_activa(monkeypatch):
         "metadata": {"negocio": "victima", "plan": "pro"}}}})
     monkeypatch.setattr(cobro, "STRIPE_KEY", "sk_test_x")
     with pytest.raises(ValueError):
-        cobro.crear_checkout("victima", "basico")
+        cobro.crear_checkout("victima", cobro.PLAN_UNICO)
 
 
 def test_webhook_no_reasigna_suscripcion_activa():

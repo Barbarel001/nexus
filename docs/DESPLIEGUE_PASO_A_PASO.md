@@ -150,8 +150,11 @@ email que pusiste en `NEXUS_ADMIN_EMAIL`.
 Hazlo primero en **modo prueba** (interruptor *Test mode* en el panel de Stripe).
 
 1. **Producto y precios:** *Product catalog → Add product* "Recepcionista IA".
-   Añade **3 precios recurrentes mensuales en USD**: 99, 199 y 299. Copia el ID de
-   cada uno (`price_…`).
+   Añade **2 precios en USD** y copia el ID de cada uno (`price_…`):
+   - **$149, recurrente mensual** (la mensualidad).
+   - **$299, pago único** (la instalación). Es opcional: si no lo pones en el `.env`,
+     `/pilot` cobra solo la mensualidad y dice que la instalación se factura aparte
+     (por ejemplo, 50/50 con *Invoicing*).
 2. **Clave:** *Developers → API keys* → copia la *Secret key* (`sk_test_…`).
 3. **Webhook:** *Developers → Webhooks → Add endpoint*:
    - URL: `https://tu-dominio.com/billing/webhook`
@@ -164,13 +167,13 @@ Hazlo primero en **modo prueba** (interruptor *Test mode* en el panel de Stripe)
    ```ini
    NEXUS_STRIPE_KEY=sk_test_...
    NEXUS_STRIPE_WEBHOOK_SECRET=whsec_...
-   NEXUS_STRIPE_PRICE_BASICO=price_...   # el de $99
-   NEXUS_STRIPE_PRICE_PRO=price_...      # el de $199
-   NEXUS_STRIPE_PRICE_PREMIUM=price_...  # el de $299
+   NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL=price_...      # el de $149 al mes (recurrente)
+   NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION=price_...  # el de $299, pago único (opcional)
+   NEXUS_PILOTO_CUPOS=3   # piloto: los 3 primeros negocios no pagan la instalación
    ```
 
 5. Recarga: `docker compose up -d --force-recreate nexus`
-6. **Prueba de punta a punta:** en `/pilot` elige un plan, rellena el formulario y
+6. **Prueba de punta a punta:** en `/pilot` pulsa *Empezar*, rellena el formulario y
    paga con la tarjeta de prueba `4242 4242 4242 4242` (cualquier fecha futura y CVC).
    Debes volver a `/pilot/gracias`. En Stripe → *Webhooks* el evento debe salir
    **200**. En `/pilot/metricas` debe aparecer el negocio.

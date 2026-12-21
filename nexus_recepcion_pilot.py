@@ -165,7 +165,7 @@ def empezar(plan: str, negocio: str, email: str, nombre: str = "") -> dict:
       Nunca reutiliza un negocio existente (el slug siempre es nuevo).
     Devuelve {slug, plan}. Lanza ValueError si falta algo o el plan no existe."""
     import nexus_recepcion_cobro as cobro
-    plan = (plan or "").strip().lower()
+    plan = (plan or cobro.PLAN_UNICO).strip().lower()
     if plan not in cobro.PLANES:
         raise ValueError("Elige un plan.")
     negocio = (negocio or "").strip()
@@ -274,12 +274,12 @@ button{{margin-top:14px;padding:12px 22px;border:0;border-radius:12px;background
 .ok{{color:#16a34a;font-weight:600}}
 .err{{color:#dc2626}}
 h2{{text-align:center;margin:48px 0 4px}}
-.planes{{display:grid;gap:12px;grid-template-columns:1fr;margin:20px 0}}
-@media(min-width:640px){{.planes{{grid-template-columns:1fr 1fr 1fr}}}}
+.planes{{display:grid;gap:12px;grid-template-columns:1fr;margin:20px auto;max-width:420px}}
 .plan{{background:var(--card);border-radius:14px;padding:20px;display:flex;flex-direction:column;border:2px solid transparent}}
 .plan.dest{{border-color:var(--acc)}}
 .plan h3{{margin:0}}
-.precio{{font-size:1.8rem;font-weight:700;margin:6px 0 10px}}
+.precio{{font-size:1.8rem;font-weight:700;margin:6px 0 2px}}
+.setup{{color:var(--muted);margin:0 0 12px}}
 .plan ul{{margin:0 0 16px;padding-left:18px;color:var(--muted);font-size:.95rem;flex:1}}
 .plan button{{margin-top:0;width:100%}}
 .centro{{text-align:center}}
@@ -300,12 +300,12 @@ y te pasa el cliente ya cualificado. Pensado para negocios pequeños.</p>
 <div class="card"><h3>Leads cualificados</h3><p>Te avisa con el contacto y el servicio ya recogidos.</p></div>
 </div>
 <h2 id="precios">Precios</h2>
-<p class="centro"><small>Pago mensual. Cancela cuando quieras, sin permanencia.</small></p>
+<p class="centro"><small>{cobro_texto}</small></p>
 <div class="planes">{planes}</div>
 <form id="fe" name="empezar">
 <h3 id="empezar">Empieza hoy</h3>
 <small>Pagas con tarjeta en Stripe (pago seguro). En menos de 24 h te escribimos para dejar tu recepcionista listo.</small>
-<label>Plan</label><select name="plan" id="plan">{opciones}</select>
+{opciones}
 <label>Tu negocio *</label><input name="negocio" required autocomplete="organization">
 <label>Tu nombre</label><input name="nombre" autocomplete="name">
 <label>Email *</label><input name="email" type="email" required autocomplete="email">
@@ -363,22 +363,46 @@ recepcionista con tus servicios, precios y horario.</p>
 
 
 def _html_planes() -> tuple:
-    """Tarjetas de precios y <option> del selector, a partir de cobro.PLANES."""
+    """Tarjeta de precio y campo del plan para el formulario, a partir de cobro.PLANES.
+    Hoy hay una sola oferta ($299 de instalacion + $149 al mes)."""
     import html
 
     import nexus_recepcion_cobro as cobro
-    tarjetas, opciones = [], []
+    tarjetas = []
     for clave, p in cobro.PLANES.items():
-        dest = " dest" if clave == "pro" else ""
         items = "".join(f"<li>{html.escape(x)}</li>" for x in p.get("incluye", []))
+        libres = cobro.cupos_piloto_libres()
+        if not p.get("instalacion"):
+            setup = ""
+        elif libres:
+            setup = (f'<p class="setup"><s>{html.escape(p["instalacion"])} de instalación</s> '
+                     f'gratis en el piloto ({"queda 1 cupo" if libres == 1 else f"quedan {libres} cupos"})</p>')
+        else:
+            setup = f'<p class="setup">+ {html.escape(p["instalacion"])} de instalación (pago único)</p>'
+
         tarjetas.append(
-            f'<div class="plan{dest}"><h3>{html.escape(p["nombre"])}</h3>'
-            f'<div class="precio">{html.escape(p["precio"])}</div><ul>{items}</ul>'
-            f'<button type="button" data-plan="{clave}">Empezar con {html.escape(p["nombre"])}</button></div>')
-        sel = " selected" if clave == "pro" else ""
-        opciones.append(f'<option value="{clave}"{sel}>{html.escape(p["nombre"])} — '
-                        f'{html.escape(p["precio"])}</option>')
-    return "".join(tarjetas), "".join(opciones)
+            f'<div class="plan dest"><h3>{html.escape(p["nombre"])}</h3>'
+            f'<div class="precio">{html.escape(p["precio"])}</div>{setup}<ul>{items}</ul>'
+            f'<button type="button" data-plan="{clave}">Empezar</button></div>')
+    campo = f'<input type="hidden" name="plan" id="plan" value="{html.escape(cobro.PLAN_UNICO)}">'
+    return "".join(tarjetas), campo
+
+
+def _texto_cobro() -> str:
+    """Qué se paga hoy y qué después. Depende de si el Checkout cobra la instalacion
+    (NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION definido) o si se factura aparte."""
+    import nexus_recepcion_cobro as cobro
+    p = cobro.PLANES[cobro.PLAN_UNICO]
+    mes = p["precio"].replace("/mes", "")
+    if cobro.cupos_piloto_libres():
+        return (f"Precio piloto: sin los {p['instalacion']} de instalación para los primeros "
+                f"{cobro.cupos_piloto()} negocios. Hoy pagas el primer mes ({mes}) y después "
+                f"{mes} al mes. Cancela cuando quieras con 7 días de aviso.")
+    if cobro.instalacion_en_checkout():
+        return (f"Hoy pagas la instalación ({p['instalacion']}) y el primer mes ({mes}). "
+                f"Después, {mes} al mes. Cancela cuando quieras.")
+    return (f"Hoy pagas el primer mes ({mes}). La instalación de {p['instalacion']} te la "
+            "facturamos aparte: mitad al empezar y mitad al dejarlo listo. Cancela cuando quieras.")
 
 
 def crear_blueprint():
@@ -398,7 +422,9 @@ def crear_blueprint():
     @bp.get("/pilot")
     def landing():
         planes, opciones = _html_planes()
-        return _LANDING.format(planes=planes, opciones=opciones)
+        import html
+        return _LANDING.format(planes=planes, opciones=opciones,
+                               cobro_texto=html.escape(_texto_cobro()))
 
     @bp.get("/pilot/ir-demo")
     def ir_demo():

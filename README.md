@@ -389,8 +389,12 @@ an **active subscription** answers (`/r/<slug>`); when the subscription lapses o
 cancelled, `negocio_activo` flips to false and the receptionist politely goes dark — no
 other part of the system changes.
 
-- **Plans** map to Stripe price IDs (`NEXUS_STRIPE_PRICE_BASICO` / `_PRO` / `_PREMIUM`,
-  $99/$199/$299/mo by default). `POST /billing/<slug>/checkout` opens a Stripe Checkout
+- **One offer**: $299 setup + $149/mo. `NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL` is the
+  recurring $149/mo price; `NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION` (optional) is a
+  one-time $299 price added to the same Checkout (Stripe bills it once, on the first
+  invoice). Without it, Checkout bills only the subscription and `/pilot` says the setup
+  is invoiced separately. `NEXUS_PILOTO_CUPOS=N` waives the setup for the first N
+  businesses that pay through Checkout (paid pilot). `POST /billing/<slug>/checkout` opens a Stripe Checkout
   session; without `NEXUS_STRIPE_KEY` it returns 503 with the reason.
 - **Webhook** `POST /billing/webhook` verifies the Stripe signature (HMAC, stdlib — no
   `stripe` dependency) and activates/deactivates the business on

@@ -18,8 +18,14 @@ Diseño para poder probarlo SIN claves ni red:
   - `crear_checkout(...)` es lo unico que habla con Stripe (por HTTPS, urllib). Sin
     `NEXUS_STRIPE_KEY` queda desactivado y el endpoint devuelve 503 con el motivo.
 
-Planes (ajusta precios/price IDs a tu cuenta de Stripe):
-    NEXUS_STRIPE_PRICE_BASICO / _PRO / _PREMIUM   price IDs (uno por plan)
+Oferta (una sola): $299 de instalacion + $149 al mes. Price IDs de Stripe:
+    NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL      recurrente, $149 al mes (obligatorio)
+    NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION  pago unico de $299 (opcional). Si esta,
+        el Checkout cobra la instalacion junto al primer mes; si no, el Checkout cobra
+        solo la mensualidad y la instalacion se factura aparte (p. ej. 50/50 con
+        Stripe Invoicing). El texto de /pilot cambia solo segun este caso.
+    NEXUS_PILOTO_CUPOS  piloto pagado (p. ej. 3): los primeros N negocios que pagan por
+        Checkout no pagan la instalacion; cuando se llenan, se cobra normal.
     NEXUS_STRIPE_KEY, NEXUS_STRIPE_WEBHOOK_SECRET, NEXUS_BASE_URL   (compartidos)
 """
 
@@ -42,22 +48,53 @@ WEBHOOK_SECRET = os.environ.get("NEXUS_STRIPE_WEBHOOK_SECRET", "")
 _TOLERANCIA = 300  # segundos de margen para la marca de tiempo de la firma
 
 # Precios en USD. OJO: el importe y la moneda que se cobran los fija el price ID de
-# Stripe (créalos en USD); "precio" es solo el texto que se muestra en la landing.
-# "incluye" es lo que lista la tarjeta de cada plan en /pilot: edítalo a tu oferta.
+# Stripe (créalos en USD); "precio" e "instalacion" son solo el texto de /pilot y deben
+# coincidir con esos precios. "incluye" es lo que lista la tarjeta de /pilot.
+# Una sola oferta (la del deck). Se mantiene como dict para no tocar a quien lo usa.
+PLAN_UNICO = "recepcionista"
 PLANES = {
-    "basico":  {"nombre": "Básico",  "precio": "$99/mes",  "price_env": "NEXUS_STRIPE_PRICE_BASICO",
-                "incluye": ["Chat 24/7 en tu web",
-                            "Presupuestos con TUS precios",
-                            "Panel con tus leads"]},
-    "pro":     {"nombre": "Pro",     "precio": "$199/mes", "price_env": "NEXUS_STRIPE_PRICE_PRO",
-                "incluye": ["Todo lo del Básico",
-                            "Atiende también por WhatsApp",
-                            "Aviso al instante de cada lead"]},
-    "premium": {"nombre": "Premium", "precio": "$299/mes", "price_env": "NEXUS_STRIPE_PRICE_PREMIUM",
-                "incluye": ["Todo lo del Pro",
-                            "Lo configuramos nosotros por ti",
-                            "Ajustes de precios y FAQ cada mes"]},
+    PLAN_UNICO: {
+        "nombre": "Recepcionista IA",
+        "precio": "$149/mes",
+        "instalacion": "$299",
+        "price_env": "NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL",
+        "instalacion_env": "NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION",
+        "incluye": ["Tu recepcionista funcionando y monitoreado",
+                    "Hosting incluido",
+                    "Ajustes a tus precios, horarios y respuestas cuando los necesites"],
+    },
 }
+
+
+def cupos_piloto() -> int:
+    """Cupos del piloto (NEXUS_PILOTO_CUPOS, p. ej. 3): esos primeros negocios no
+    pagan la instalacion. 0 o vacio = sin piloto."""
+    try:
+        return max(0, int(os.environ.get("NEXUS_PILOTO_CUPOS", "") or 0))
+    except ValueError:
+        return 0
+
+
+def cupos_piloto_libres() -> int:
+    """Cupos del piloto que quedan: los totales menos los negocios que ya pagaron
+    por Checkout (tienen suscripcion de Stripe, activa o no)."""
+    total = cupos_piloto()
+    if not total:
+        return 0
+    init()
+    with _conn() as c:
+        usados = c.execute("SELECT COUNT(*) FROM negocios "
+                           "WHERE COALESCE(stripe_subscription_id, '') <> ''").fetchone()[0]
+    return max(0, total - usados)
+
+
+def instalacion_en_checkout(plan: str = PLAN_UNICO) -> bool:
+    """True si el Checkout cobra la instalacion: hay price ID de pago unico y no
+    quedan cupos del piloto (en el piloto la instalacion va gratis)."""
+    p = PLANES.get((plan or "").lower()) or {}
+    return bool(p.get("instalacion_env") and os.environ.get(p["instalacion_env"], "")
+                and not cupos_piloto_libres())
+
 
 # Estados de suscripcion de Stripe que consideramos "pagando".
 _ACTIVOS = {"active", "trialing"}
@@ -174,7 +211,7 @@ def procesar_evento(evento: dict) -> str:
             return f"{slug}: ya tiene otra suscripcion activa; checkout ignorado (revisar en Stripe)."
         _set(slug, stripe_customer_id=obj.get("customer") or "",
              stripe_subscription_id=obj.get("subscription") or "",
-             plan=plan or "pro", activo=1)
+             plan=plan or PLAN_UNICO, activo=1)
         return f"{slug}: suscripcion iniciada (activo)."
 
     if tipo in ("customer.subscription.updated", "customer.subscription.created",
@@ -212,7 +249,7 @@ def crear_checkout(slug: str, plan: str, email: str = "",
         # Evita que un tercero pague sobre un negocio ajeno y le "robe" la suscripcion
         # (el webhook reasignaria customer/subscription). Cambios de plan: en Stripe.
         raise ValueError("Este negocio ya tiene una suscripcion activa.")
-    p = PLANES.get((plan or "").lower())
+    p = PLANES.get((plan or PLAN_UNICO).lower())
     if not p:
         raise ValueError(f"Plan invalido: '{plan}'. Usa: {', '.join(PLANES)}.")
     if not STRIPE_KEY:
@@ -224,10 +261,21 @@ def crear_checkout(slug: str, plan: str, email: str = "",
         ("mode", "subscription"),
         ("line_items[0][price]", price_id),
         ("line_items[0][quantity]", "1"),
+    ]
+    # Instalacion: precio de pago unico en el mismo Checkout. En modo suscripcion,
+    # Stripe lo cobra una sola vez, en la primera factura, junto al primer mes.
+    # Piloto: mientras queden cupos, la instalacion no se cobra.
+    piloto = cupos_piloto_libres() > 0
+    setup_id = os.environ.get(p["instalacion_env"], "") if p.get("instalacion_env") else ""
+    if setup_id and not piloto:
+        datos += [("line_items[1][price]", setup_id), ("line_items[1][quantity]", "1")]
+    if piloto:
+        datos.append(("metadata[piloto]", "1"))
+    datos += [
         ("success_url", success_url or f"{BASE_URL}/panel/{slug}?pago=ok"),
         ("cancel_url", cancel_url or f"{BASE_URL}/panel/{slug}"),
         ("metadata[negocio]", slug),
-        ("metadata[plan]", (plan or "").lower()),
+        ("metadata[plan]", (plan or PLAN_UNICO).lower()),
         ("subscription_data[metadata][negocio]", slug),
     ]
     if email:
