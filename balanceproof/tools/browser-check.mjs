@@ -4,7 +4,8 @@
 // offline conversion, and that no request ever leaves the site's own origin.
 //   node tools/browser-check.mjs [--shot file.png]
 import { createRequire } from 'node:module';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
+import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -162,6 +163,93 @@ try {
   ok(outside.length === 0, `privacy: no request left the site's origin${outside.length ? ` (${[...new Set(outside)].join(', ')})` : ''}`);
   const real = problems.filter((p) => !/favicon/.test(p));
   ok(real.length === 0, `clean: no console errors, CSP violations or failed requests${real.length ? `\n     ${[...new Set(real)].slice(0, 12).join('\n     ')}` : ''}`);
+
+  // 9. the paid path, for both payment providers
+  for (const provider of ['polar', 'gumroad']) await paidPath(browser, provider);
 } finally { await browser.close(); server.kill(); }
+// The paid path. The site is rebuilt with checkout switched on, and the payment provider is played by this script. That proves
+// what the pages do with the provider's answers (the form, the security policy, storage, the unlock). It cannot prove that the
+// real provider answers this way: only a test purchase can.
+async function paidPath(browser, provider) {
+  const base = JSON.parse(await fs.readFile(path.join(root, 'site.config.json'), 'utf8'));
+  const PRO = 'https://buy.example.test/pro', PRACTICE = 'https://buy.example.test/practice';
+  const cfg = { ...base, supportEmail: 'help@example.test', legal: { ...base.legal, owner: 'Example Ltd' },
+    checkout: { ...base.checkout, provider, proUrl: PRO, practiceUrl: PRACTICE, polarOrganizationId: 'org-test-1', gumroadProductId: 'prod-test-1', polarSandbox: false } };
+  const dir = `dist-test-${provider}`, cfgFile = path.join(os.tmpdir(), `bp-${provider}-${process.pid}.json`);
+  const port = PORT + (provider === 'polar' ? 501 : 502), site = `http://localhost:${port}/nexus/`;
+  await fs.writeFile(cfgFile, JSON.stringify(cfg));
+  const built = execFileSync(process.execPath, [path.join(root, 'tools/build.mjs'), '--config', cfgFile, '--out', dir], { encoding: 'utf8' });
+  ok(!/todo:/.test(built), `${provider}: a fully filled-in config builds with nothing left to do`);
+  const srv = spawn(process.execPath, [path.join(root, 'tools/serve.mjs'), dir, '--port', String(port), '--base', '/nexus/'], { stdio: 'ignore' });
+  await new Promise((r) => setTimeout(r, 600));
+  const ctx = await browser.newContext({ acceptDownloads: true });
+  try {
+    const page = await ctx.newPage(), calls = [], bad = [], outside = [];
+    page.on('console', (m) => { if (/^CSP /.test(m.text())) bad.push(m.text()); });
+    page.on('pageerror', (e) => bad.push(`pageerror: ${e.message}`));
+    page.on('request', (r) => { const u = r.url(); if (!u.startsWith(site) && !u.startsWith('blob:') && !u.startsWith('data:')) outside.push(`${new URL(page.url()).pathname} -> ${u}`); });
+    await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP ${e.violatedDirective} ${e.blockedURI}`)));
+    const json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) });
+    await ctx.route(/^https:\/\/(api\.polar\.sh|api\.gumroad\.com)\//, (route) => {
+      const req = route.request(), body = req.postData() || '';
+      calls.push({ url: req.url(), body });
+      if (provider === 'polar') {
+        const d = JSON.parse(body);
+        if (d.organization_id === 'org-test-1' && d.key === 'KEY-GOOD') return json(route, 200, { status: 'granted', expires_at: null });
+        if (d.organization_id === 'org-test-1' && d.key === 'KEY-REVOKED') return json(route, 200, { status: 'revoked', expires_at: null });
+        return json(route, 404, { detail: 'Not found' });
+      }
+      const d = new URLSearchParams(body);
+      if (d.get('product_id') === 'prod-test-1' && d.get('license_key') === 'KEY-GOOD') return json(route, 200, { success: true, uses: 1, purchase: { refunded: false, chargebacked: false, disputed: false } });
+      if (d.get('product_id') === 'prod-test-1' && d.get('license_key') === 'KEY-REVOKED') return json(route, 200, { success: true, uses: 1, purchase: { refunded: true } });
+      return json(route, 404, { success: false, message: 'That license does not exist for the provided product.' });
+    });
+    const result = page.locator('#bp-activate-result'), stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('bp.license')));
+    const submit = async () => { await page.locator('#bp-activate button').click(); await page.waitForFunction(() => { const t = document.getElementById('bp-activate-result').textContent; return t && !/Checking/.test(t); }); return result.innerText(); };
+    const tryKey = async (k) => { await page.locator('#bp-key').fill(k); return submit(); };
+    const sampleExcel = async () => {   // on the home page: convert the sample, ask for Excel, report whether a file came or the upgrade dialog did
+      await page.goto(site, { waitUntil: 'load' });
+      await page.getByRole('button', { name: 'US checking account' }).click();
+      await page.locator('.bp-stamp').first().waitFor({ timeout: 20000 });
+      const dl = page.waitForEvent('download', { timeout: 4000 }).then(() => 'file', () => null);
+      await page.locator('[data-act="export"][data-format="xlsx"]').first().click();
+      return (await page.locator('#bp-modal[open]').isVisible()) ? 'dialog' : dl;
+    };
+
+    await page.goto(`${site}activate/?key=KEY-WRONG`, { waitUntil: 'load' });
+    ok((await page.locator('#bp-key').inputValue()) === 'KEY-WRONG' && !page.url().includes('KEY-WRONG'), `${provider}: a key in the link fills the box and is taken out of the address bar`);
+    const wrong = await submit();
+    ok(/not recognised/.test(wrong) && !(await stored()), `${provider}: an unknown key is refused and nothing is stored`);
+    const revoked = await tryKey('KEY-REVOKED');
+    ok(/no longer active/.test(revoked) && !(await stored()), `${provider}: a refunded or revoked key is refused`);
+    const good = await tryKey('KEY-GOOD'), lic = await stored();
+    ok(/Licence activated/.test(good) && lic && lic.status === 'active' && lic.provider === provider, `${provider}: a valid key activates Pro in this browser`);
+    ok((await sampleExcel()) === 'file', `${provider}: with Pro active, the Excel export downloads with no upgrade dialog`);
+
+    await page.goto(`${site}activate/`, { waitUntil: 'load' });
+    const remembered = /Pro is active/.test(await result.innerText());
+    await page.locator('#bp-deactivate').click();
+    const after = await sampleExcel();
+    ok(remembered && !(await stored()) && after === 'dialog' && (await page.locator(`#bp-modal a[href="${PRO}"]`).count()) === 1, `${provider}: the licence can be removed, and the upgrade dialog then links to the checkout`);
+
+    await page.goto(`${site}pricing/`, { waitUntil: 'load' });
+    const buys = [await page.locator(`a[href="${PRO}"]`).count(), await page.locator(`a[href="${PRACTICE}"]`).count()];
+    await page.goto(`${site}terms/`, { waitUntil: 'load' });
+    const terms = await page.locator('main').innerText();
+    ok(buys[0] > 0 && buys[1] > 0 && /Example Ltd/.test(terms) && /help@example\.test/.test(await page.content()), `${provider}: pricing links to both checkouts, and the owner and support address are shown`);
+
+    const api = provider === 'polar' ? 'https://api.polar.sh/v1/customer-portal/license-keys/validate' : 'https://api.gumroad.com/v2/licenses/verify';
+    const fields = provider === 'polar' ? ['key', 'organization_id'] : ['increment_uses_count', 'license_key', 'product_id'];
+    const sent = calls.every((c) => c.url === api && JSON.stringify(Object.keys(provider === 'polar' ? JSON.parse(c.body) : Object.fromEntries(new URLSearchParams(c.body))).sort()) === JSON.stringify(fields));
+    ok(calls.length === 3 && sent && outside.every((o) => o.startsWith(`/nexus/activate/ -> ${api}`)), `${provider}: only the activation page contacts the provider, and it sends the key and the product id, nothing else${outside.length > 3 ? ` (${outside.slice(0, 4).join(', ')})` : ''}`);
+    ok(bad.length === 0, `${provider}: no security-policy violation or script error on the paid path${bad.length ? `\n     ${bad.slice(0, 5).join('\n     ')}` : ''}`);
+  } catch (e) {
+    ok(false, `${provider}: the paid path stopped part-way: ${String(e.message).split('\n')[0]}`);
+  } finally {
+    await ctx.close(); srv.kill();
+    await fs.rm(cfgFile, { force: true }); await fs.rm(path.join(root, dir), { recursive: true, force: true });
+  }
+}
+
 console.log(fails.length ? `\n${fails.length} check(s) failed` : '\nall browser checks passed');
 process.exit(fails.length ? 1 : 0);

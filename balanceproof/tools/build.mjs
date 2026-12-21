@@ -2,6 +2,7 @@
 // build.mjs — assembles the static site.
 //   node tools/build.mjs              -> dist/           the hosted site (every page)
 //   node tools/build.mjs --artifact   -> dist-artifact/  one-page preview build with Pro unlocked
+//   node tools/build.mjs --config other.json --out dist-test   build with other settings (used by the browser check)
 // Set SITE_URL to override siteUrl from site.config.json.
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -15,9 +16,13 @@ import { loadPages } from './pdf-node.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const artifact = process.argv.includes('--artifact');
-const out = path.join(root, artifact ? 'dist-artifact' : 'dist');
+const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : null; };
+// --out is emptied before the build, so it may only name a folder directly inside the project whose name starts with "dist".
+const outName = arg('--out') || (artifact ? 'dist-artifact' : 'dist');
+if (!/^dist[\w-]*$/.test(outName)) { console.error('--out must be a folder name starting with "dist", inside the project'); process.exit(2); }
+const out = path.join(root, outName);
 const nm = (...p) => path.join(root, 'node_modules', ...p);
-const cfg = JSON.parse(await fs.readFile(path.join(root, 'site.config.json'), 'utf8'));
+const cfg = JSON.parse(await fs.readFile(arg('--config') ? path.resolve(arg('--config')) : path.join(root, 'site.config.json'), 'utf8'));
 if (process.env.SITE_URL) cfg.siteUrl = process.env.SITE_URL;
 if (!cfg.siteUrl.endsWith('/')) cfg.siteUrl += '/';
 cfg.artifact = artifact;
