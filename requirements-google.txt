@@ -1,6 +1,6 @@
 # Dependencias OPCIONALES para la integracion con Google (Calendar + Gmail).
 # Instala solo si vas a usar esa funcion:  pip install -r requirements-google.txt
-google-api-python-client>=2.0
+google-api-python-client>=2.204.1
 google-auth-oauthlib>=1.0
 google-auth>=2.0
 tzdata>=2024.1   # zonas horarias en Windows (reservas del recepcionista)
