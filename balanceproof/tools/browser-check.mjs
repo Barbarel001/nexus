@@ -130,6 +130,23 @@ try {
   ok(/Reconciled/i.test(await locked.locator('.bp-stamp').first().innerText()) && (await locked.locator('tbody tr').count()) === 60, 'password: a protected PDF is refused with a wrong password and converts with the right one');
   await locked.locator('[data-act="remove"]').click();
 
+  // 4c. "report it": a scrambled copy is saved to the device, names nobody, and gives the same result when dropped back in
+  const signed = page.locator('.bp-doc', { has: page.locator('h3', { hasText: 'us_signed.pdf' }) });
+  const signedRows = await signed.locator('tbody tr').count();
+  await signed.locator('[data-act="report"]').click();
+  const explained = /Nothing is sent/.test(await page.locator('#bp-modal[open]').innerText());
+  const [rep] = await Promise.all([page.waitForEvent('download'), page.locator('#bp-modal [data-act="report-save"]').click()]);
+  const repText = await fs.readFile(await rep.path(), 'utf8'), repJson = JSON.parse(repText);
+  const named = ['SMITH', 'ACME', 'AMAZON', 'STARBUCKS', 'NETFLIX'].filter((n) => repText.includes(n));
+  ok(explained && rep.suggestedFilename() === 'us_signed.layout.json' && repJson.faithful === true && named.length === 0 && repText.includes('Beginning'), `report: the scrambled copy is saved, says what it keeps, and names nobody${named.length ? ` (found ${named.join(', ')})` : ''}`);
+  const repFile = path.join(os.tmpdir(), `bp-${process.pid}.layout.json`), cardsNow = await page.locator('.bp-doc').count();
+  await fs.writeFile(repFile, repText);
+  await page.locator('#bp-file').setInputFiles(repFile);
+  await page.waitForFunction((n) => document.querySelectorAll('.bp-doc').length === n + 1, cardsNow, { timeout: 15000 });
+  const copy = page.locator('.bp-doc').last();
+  ok((await copy.locator('tbody tr').count()) === signedRows && /Reconciled/i.test(await copy.locator('.bp-stamp').first().innerText()) && /scrambled copy/.test(await copy.locator('h3').innerText()), 'report: dropping the copy back in gives the same rows and the same proof');
+  await copy.locator('[data-act="remove"]').click(); await fs.rm(repFile, { force: true });
+
   // 5. Pro: every format downloads, and the combined file too
   await page.evaluate(() => localStorage.setItem('bp.license', JSON.stringify({ status: 'active' })));
   await page.evaluate(() => window.dispatchEvent(new StorageEvent('storage')));

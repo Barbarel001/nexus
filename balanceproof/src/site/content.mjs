@@ -32,6 +32,7 @@ export function corePages(cfg) {
     ['How is this different from asking a chatbot?', `A chatbot rewrites your statement and can skip a row or change a digit without saying so. ${B} takes the text exactly as it sits in the PDF and then checks the arithmetic. The same check works on a chatbot's output too: add it up against the closing balance.`],
     ['Where does my statement go?', 'Nowhere. The file is read by code running in your browser tab. There is no upload, no account and no server that receives your data. You can switch off your internet connection after the page loads and it still works.'],
     ['Can it open password-protected PDFs?', 'Yes. Enter the password when asked. It is used inside your browser to open the file and is never sent anywhere.'],
+    ['What if my statement comes out wrong or is not read at all?', `Banks lay statements out in many ways and ${B} will not know all of them. The proof tells you when one has gone wrong. Under the table there is a link that saves a scrambled copy of the layout to your device: names, addresses, account numbers and descriptions are replaced with random letters and digits, while amounts and dates stay as printed because the fault cannot be found without them. Nothing is sent. You decide whether to pass that file on${cfg.supportEmail ? `, and if you do, send it to ${cfg.supportEmail}` : ''}.`],
     ['Can I get a refund?', `Yes. If Pro is not right for you, ask within ${cfg.legal.refundDays} days of buying and you get your money back.`],
   ];
   const home = {
@@ -61,7 +62,7 @@ ${entry('Privacy', `<h2>Your statements stay on your device</h2>
 ${entry('Formats', `<h2>Files your software already imports</h2>
 <ul class="chips"><li><a href="{rel}to/csv/">CSV</a></li><li><a href="{rel}to/excel/">Excel</a></li><li><a href="{rel}to/qbo/">QuickBooks QBO</a></li><li><a href="{rel}to/ofx/">OFX</a></li><li><a href="{rel}to/qfx/">Quicken QFX</a></li><li><a href="{rel}to/qif/">QIF</a></li><li><a href="{rel}to/xero/">Xero</a></li><li><a href="{rel}to/ynab/">YNAB</a></li></ul>
 <p>The Excel file includes a reconciliation sheet showing the opening balance, money in, money out and closing balance, so the proof travels with the data.</p>`)}
-${entry('Layouts', `<h2>${LAYOUTS.length} statement layouts in the test suite</h2>
+${entry('Layouts', `<h2>Statement layouts in the test suite</h2>
 <p>Banks lay out statements in a handful of recurring ways. The parser's automated tests cover each of these, using generated sample statements:</p>
 <ul>${LAYOUTS.map((l) => `<li>${l}</li>`).join('')}</ul>
 <p class="note">It reads text-based PDFs, the kind you download from online banking. Scanned or photographed statements need OCR, which this version does not include.</p>
@@ -102,6 +103,11 @@ ${entry('On your device', `<h2>What is stored in your browser</h2>
 <p>Two small items in your browser's local storage, both readable only by this site:</p>
 <ul><li>A count of the free exports you have used today.</li><li>Your licence status, if you have activated Pro.</li></ul>
 <p>No cookies are set. No analytics or advertising scripts are loaded.</p>`)}
+${entry('Reports', `<h2>Reporting a statement that came out wrong</h2>
+<p>If a statement is read wrongly you can save a scrambled copy of its layout. It is a file on your device, in plain text, and it goes nowhere unless you send it yourself.</p>
+<ul><li><b>Replaced with random letters and digits:</b> names, addresses, account numbers, references and transaction descriptions.</li>
+<li><b>Kept as printed:</b> amounts, dates and the position of everything on the page. A layout fault cannot be found without them.</li></ul>
+<p>Open the file in any text editor before you send it. If you would rather not share amounts and dates, do not send it.</p>`)}
 ${entry('The host', `<h2>What the web host sees</h2>
 <p>The site is served by ${hosted}. Like any web server, the host records technical logs such as your IP address and the pages requested. Those logs never contain your statements, because your statements are never sent.</p>`)}
 ${entry('Payments', `<h2>Payments and licence keys</h2>

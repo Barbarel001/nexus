@@ -3,6 +3,7 @@ import { parseStatement } from '../engine/statement.js';
 import { recheck } from '../engine/reconcile.js';
 import { exportAs, FORMATS, CSV_PRESETS } from '../engine/export.js';
 import { pageFromPdfjs } from '../engine/words.js';
+import { layoutReport } from '../engine/scramble.js';
 import CONFIG from './config.js';
 
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -58,6 +59,16 @@ const fileKey = (f) => `${f.name}|${f.size}`;
 
 async function addFiles(files) {
   for (const file of files) {
+    if (/\.json$/i.test(file.name)) {        // a scrambled copy saved by "report this statement": shows what its sender saw
+      let rep = null;
+      try { rep = JSON.parse(await file.text()); } catch { rep = null; }
+      if (!rep || rep.format !== 'balanceproof-layout' || !Array.isArray(rep.pages)) { toast(`${file.name} is not a PDF`); continue; }
+      const o = rep.options || {};
+      const doc = { id: ++state.seq, key: fileKey(file), name: file.name, size: file.size, status: 'reading', opts: { dateOrder: o.dateOrder || 'auto', kind: o.kind || 'auto' }, filter: 'all', account: 0, pages: rep.pages, scrambled: true };
+      state.docs.push(doc);
+      try { parseDoc(doc); } catch (e) { doc.status = 'error'; doc.error = 'This report could not be read.'; console.error(e); }
+      render(); continue;
+    }
     if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') { toast(`${file.name} is not a PDF`); continue; }
     const doc = { id: ++state.seq, key: fileKey(file), name: file.name, size: file.size, status: 'reading', opts: { dateOrder: 'auto', kind: 'auto' }, filter: 'all', account: 0 };
     state.docs.push(doc); render();
@@ -127,19 +138,19 @@ function proof(doc, a, i) {
 }
 
 function docCard(doc) {
-  const head = `<header><h3>${esc(doc.name)}${doc.sample ? ' <span class="bp-tag">sample data, not a real account</span>' : ''}</h3><button class="bp-x" data-act="remove" data-doc="${doc.id}" aria-label="Remove ${esc(doc.name)}">×</button></header>`;
+  const head = `<header><h3>${esc(doc.name)}${doc.sample ? ' <span class="bp-tag">sample data, not a real account</span>' : doc.scrambled ? ' <span class="bp-tag">scrambled copy from a report</span>' : ''}</h3><button class="bp-x" data-act="remove" data-doc="${doc.id}" aria-label="Remove ${esc(doc.name)}">×</button></header>`;
   if (doc.status === 'reading') return `<article class="bp-doc">${head}<p class="bp-busy">Reading on your device…</p></article>`;
   if (doc.status === 'error') return `<article class="bp-doc">${head}<p class="bp-warn">${esc(doc.error)}</p></article>`;
   if (doc.status === 'password') return `<article class="bp-doc">${head}<form class="bp-pass" data-act="password" data-doc="${doc.id}"><label>This PDF is password-protected. ${doc.badPassword ? '<b>That password did not work.</b> ' : ''}Enter its password. It is used here, in your browser, and never sent anywhere.<input type="password" name="pw" autocomplete="off" required></label><button class="bp-btn">Open</button></form></article>`;
   const r = doc.result, m = r.meta, rows = rowsOf(doc);
   const shown = doc.filter === 'flag' ? rows.filter((t) => t.verified !== true) : rows;
   const warn = r.warnings.map((w) => `<p class="bp-warn">${esc(w.msg)}</p>`).join('');
-  if (!r.transactions.length) return `<article class="bp-doc">${head}${warn}<p>${m.pages} page(s) read. ${r.warnings.some((w) => w.code === 'no-text') ? 'Scanned statements need OCR, which this version does not include.' : 'If this is a statement, its layout is one we do not read yet.'} ${CONFIG.supportEmail ? `Tell us which bank at <a href="mailto:${esc(CONFIG.supportEmail)}">${esc(CONFIG.supportEmail)}</a> (do not send the statement itself).` : ''}</p></article>`;
+  if (!r.transactions.length) return `<article class="bp-doc">${head}${warn}<p>${m.pages} page(s) read. ${r.warnings.some((w) => w.code === 'no-text') ? 'Scanned statements need OCR, which this version does not include.' : `If this is a statement, its layout is one we do not read yet. <button class="bp-link" data-act="report" data-doc="${doc.id}">Save a scrambled copy to report it</button>`} ${CONFIG.supportEmail ? `Tell us which bank at <a href="mailto:${esc(CONFIG.supportEmail)}">${esc(CONFIG.supportEmail)}</a> (do not send the statement itself).` : ''}</p></article>`;
   const accts = m.accounts.length > 1 ? `<label>Account <select data-act="account" data-doc="${doc.id}"><option value="0">All ${m.accounts.length}</option>${m.accounts.map((_, i) => `<option value="${i + 1}" ${doc.account === i + 1 ? 'selected' : ''}>Account ${i + 1}</option>`).join('')}</select></label>` : '';
   const sel = (name, cur, opts) => `<select data-act="opt" data-doc="${doc.id}" data-opt="${name}">${opts.map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const controls = `<div class="bp-controls">${accts}<label>Dates ${sel('dateOrder', doc.opts.dateOrder, [['auto', `Auto (${m.dateOrder === 'dmy' ? 'day/month' : 'month/day'})`], ['mdy', 'Month/day'], ['dmy', 'Day/month']])}</label><label>Type ${sel('kind', doc.opts.kind, [['auto', `Auto (${m.kind === 'card' ? 'credit card' : 'bank account'})`], ['bank', 'Bank account'], ['card', 'Credit card']])}</label><button class="bp-link" data-act="flipall" data-doc="${doc.id}" title="Swap money in and money out for every row">Flip all signs</button><label class="bp-check"><input type="checkbox" data-act="filter" data-doc="${doc.id}" ${doc.filter === 'flag' ? 'checked' : ''}> Only unproven rows</label></div>`;
   const body = shown.map((t) => `<tr data-id="${t.id}" class="${t.verified === false ? 'bad' : ''}"><td class="st ${t.verified === true ? 'ok' : t.verified === false ? 'bad' : 'na'}" title="${t.verified === true ? 'Proven by the statement balance' : t.verified === false ? 'Disagrees with the statement balance' : 'No balance to check this row against'}">${t.verified === true ? '✓' : t.verified === false ? '!' : '·'}</td><td class="dt" data-f="date">${esc(t.date || '—')}</td><td class="ds" data-f="description">${esc(t.description)}</td><td class="am ${t.amount < 0 ? 'neg' : 'pos'}" data-f="amount">${fmt(t.amount)}</td><td class="bl">${t.balance == null ? '' : fmt(t.balance)}</td><td class="rf">${esc(t.ref || '')}</td><td class="ac"><button data-act="flip" title="Flip sign">±</button><button data-act="del" title="Delete row">×</button></td></tr>`).join('');
-  const table = `<div class="bp-tablewrap"><table class="bp-table"><thead><tr><th></th><th>Date</th><th>Description</th><th class="r">Amount</th><th class="r">Balance</th><th>Ref</th><th></th></tr></thead><tbody data-doc="${doc.id}">${body}</tbody></table></div><p class="bp-hint">Click a date, description or amount to correct it. <button class="bp-link" data-act="addrow" data-doc="${doc.id}">Add a row</button></p>`;
+  const table = `<div class="bp-tablewrap"><table class="bp-table"><thead><tr><th></th><th>Date</th><th>Description</th><th class="r">Amount</th><th class="r">Balance</th><th>Ref</th><th></th></tr></thead><tbody data-doc="${doc.id}">${body}</tbody></table></div><p class="bp-hint">Click a date, description or amount to correct it. <button class="bp-link" data-act="addrow" data-doc="${doc.id}">Add a row</button> · <button class="bp-link" data-act="report" data-doc="${doc.id}">Came out wrong? Report it without sharing the statement</button></p>`;
   const pro = isPro(), left = freeLeft(), used = freeUsed(doc.key);
   const btn = (f) => { const locked = FORMATS[f].pro && !pro; return `<button class="bp-btn ${f === 'csv' ? 'primary' : ''} ${locked ? 'locked' : ''}" data-act="export" data-doc="${doc.id}" data-format="${f}">${locked ? '<span aria-hidden="true">🔒</span> ' : ''}${FORMATS[f].label}</button>`; };
   const presets = `<select data-act="preset" data-doc="${doc.id}" aria-label="CSV layout">${Object.entries(CSV_PRESETS).map(([k, v]) => `<option value="${k}" ${doc.preset === k ? 'selected' : ''}>${v.label}${k !== 'standard' && !pro ? ' (Pro)' : ''}</option>`).join('')}</select>`;
@@ -196,6 +207,25 @@ function upgrade(reason) {
   const buy = c.checkoutUrl ? `<a class="bp-btn primary" href="${esc(c.checkoutUrl)}" target="_blank" rel="noopener">Get ${esc(c.brand)} Pro: ${esc(c.price.pro)}</a>` : '<p class="bp-warn">Checkout is not switched on yet.</p>';
   m.innerHTML = `<form method="dialog"><button class="bp-x" aria-label="Close">×</button></form><h3>${esc(reason || `Unlock ${c.brand} Pro`)}</h3><ul class="bp-feat"><li><b>Unlimited statements</b>, any length, batch-combined into one file</li><li><b>QuickBooks (QBO), OFX, Quicken (QFX), QIF</b> and <b>Excel</b> with a reconciliation sheet</li><li>CSV layouts for <b>QuickBooks Online, Xero and YNAB</b></li><li>${esc(c.price.terms)}</li></ul><div class="bp-modal-actions">${buy}<a class="bp-link" href="${esc(new URL('activate/', SITE).href)}">I have a licence key</a><a class="bp-link" href="${esc(new URL('pricing/', SITE).href)}">Plans for teams</a></div><p class="bp-fine">Free stays free: full preview, the balance proof, and ${c.free.statementsPerDay} CSV exports a day.</p>`;
   m.showModal();
+}
+
+// "Report it": a copy of the layout with names, numbers and descriptions scrambled. It is saved to the device, never sent.
+function reportDialog(doc) {
+  doc.report = layoutReport(doc.pages, doc.opts);
+  if (!doc.report) return toast('There is no text in this PDF to report.');
+  const m = $('#bp-modal', root), mail = CONFIG.supportEmail;
+  m.innerHTML = `<form method="dialog"><button class="bp-x" aria-label="Close">×</button></form><h3>Report a statement that came out wrong</h3>
+    <p>This saves a scrambled copy of the statement's layout to your device. Nothing is sent anywhere.</p>
+    <ul class="bp-feat"><li><b>Scrambled:</b> names, addresses, account numbers, references and descriptions. Every letter and digit in them is replaced at random.</li><li><b>Kept as printed:</b> amounts and dates. The problem cannot be found without them.</li><li>It is a plain text file. Open it to see exactly what it contains before you send it to anyone.</li></ul>
+    ${doc.report.faithful ? '' : '<p class="bp-warn">The scrambled copy does not reproduce this result exactly, so it may not show the problem.</p>'}
+    <div class="bp-modal-actions"><button class="bp-btn primary" data-act="report-save" data-doc="${doc.id}">Save the scrambled copy</button>${mail ? `<span>Then attach it to an email to <a href="mailto:${esc(mail)}">${esc(mail)}</a>.</span>` : ''}</div>`;
+  m.showModal();
+}
+function reportSave(doc) {
+  if (!doc || !doc.report) return;
+  download({ name: `${doc.name.replace(/\.(pdf|json)$/i, '')}.layout.json`, mime: 'application/json', data: JSON.stringify(doc.report) });
+  $('#bp-modal', root).close();
+  toast('Saved. Names, numbers and descriptions are scrambled; amounts and dates are kept.');
 }
 
 // Inside a Claude artifact preview the frame refuses browser downloads, so files are saved through the host.
@@ -295,6 +325,8 @@ function onClick(e) {
   else if (act === 'export') doExport(doc, el.dataset.format);
   else if (act === 'combine') combine(el.dataset.format);
   else if (act === 'upgrade') upgrade();
+  else if (act === 'report') reportDialog(doc);
+  else if (act === 'report-save') reportSave(doc);
   else if (act === 'bal') editBalance(el, doc);
   else if (act === 'sample') loadSample(el.dataset.file);
   else if (act === 'flipall') { for (const t of rowsOf(doc)) t.amount = -t.amount; reverify(doc); render(); }

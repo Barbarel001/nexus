@@ -8,6 +8,7 @@ import { loadPages } from '../tools/pdf-node.mjs';
 import { parseStatement } from '../src/engine/statement.js';
 import { recheck } from '../src/engine/reconcile.js';
 import { compare } from '../tools/convert.mjs';
+import { layoutReport } from '../src/engine/scramble.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const names = fs.readdirSync(dir).filter((f) => f.endsWith('.pdf')).map((f) => f.slice(0, -4));
@@ -55,3 +56,47 @@ test('a password-protected PDF needs its password, then converts', async () => {
   assert.equal(res.transactions.length, 60);
   assert.equal(res.reconciliation.status, 'reconciled');
 });
+
+// ---- the scrambled copy used for bug reports
+test('a scrambled copy gives the same result for every layout', async () => {
+  for (const name of names) {
+    const pages = await loadPages(path.join(dir, `${name}.pdf`));
+    const rep = layoutReport(pages);
+    assert.equal(rep.faithful, true, `${name}: the scrambled copy parses differently from the original`);
+    const res = parseStatement(rep.pages, rep.options), orig = parseStatement(pages);
+    assert.deepEqual(res.transactions.map((t) => [t.date, t.amount]), orig.transactions.map((t) => [t.date, t.amount]), name);
+    assert.equal(res.reconciliation.status, orig.reconciliation.status, name);
+  }
+});
+
+test('a scrambled copy keeps amounts and dates and nothing that names anyone', async () => {
+  const pages = await loadPages(path.join(dir, 'us_signed.pdf'));
+  const before = pages.flatMap((p) => p.items.map((i) => i.str)).join(' ');
+  const rep = layoutReport(pages), after = rep.pages.flatMap((p) => p.items.map((i) => i.str)).join(' ');
+  // the generated statement names these: a payee, an employer, merchants, an account number
+  for (const secret of ['SMITH', 'ACME', 'AMAZON', 'STARBUCKS', 'NETFLIX']) {
+    assert.ok(before.includes(secret), `the fixture no longer contains ${secret}: update this test`);
+    assert.ok(!after.includes(secret), `${secret} survived the scramble`);
+  }
+  const digits = (t) => (t.match(/\d{9,}/g) || []);
+  assert.ok(digits(before).length > 0, 'the fixture should contain long numbers (account and reference numbers)');
+  for (const n of digits(before)) assert.ok(!after.includes(n), `the number ${n} survived the scramble`);
+  assert.ok(after.includes('Beginning Balance') && after.includes('DESCRIPTION'), 'words the parser looks for stay readable');
+  assert.equal(rep.result.status, 'reconciled');
+});
+
+test('nothing to report when a PDF has no text', () => {
+  assert.equal(layoutReport([{ width: 612, height: 792, items: [] }]), null);
+});
+
+// ---- scrambled copies of real statements, kept as a regression set (see README: "When a real statement fails")
+const layoutDirs = [path.join(dir, '..', 'layouts'), path.join(dir, '..', '..', 'private', 'layouts')].filter((d) => fs.existsSync(d));
+for (const d of layoutDirs) for (const f of fs.readdirSync(d).filter((x) => x.endsWith('.json'))) {
+  test(`real layout: ${f}`, () => {
+    const rep = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'));
+    const want = rep.expect || rep.result, res = parseStatement(rep.pages, rep.options || {});
+    assert.equal(res.reconciliation.status, want.status);
+    assert.equal(res.transactions.length, want.rows);
+    assert.equal(res.reconciliation.rowsFailed, 0);
+  });
+}
