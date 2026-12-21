@@ -19,7 +19,7 @@ function refresh() {
 
 // Polar: POST /v1/customer-portal/license-keys/validate needs no token and is callable from a browser.
 async function checkPolar(key) {
-  const res = await fetch('https://api.polar.sh/v1/customer-portal/license-keys/validate', {
+  const res = await fetch(`${lic.polarApi || 'https://api.polar.sh'}/v1/customer-portal/license-keys/validate`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ key, organization_id: lic.polarOrganizationId }),
   });

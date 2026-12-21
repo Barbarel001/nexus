@@ -23,3 +23,6 @@ nexus_nt_sim/
 documentos/
 .env
 secrets/
+
+# Proyecto aparte (sitio estático BalanceProof): no va en la imagen de NEXUS
+balanceproof/

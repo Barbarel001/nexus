@@ -1,0 +1,88 @@
+name: BalanceProof
+
+# Tests and builds the BalanceProof site (balanceproof/). On main it also publishes the site
+# to GitHub Pages, once Pages is switched on: Settings > Pages > Source: GitHub Actions.
+on:
+  push:
+    branches: [main]
+    paths: ['balanceproof/**', '.github/workflows/balanceproof.yml']
+  pull_request:
+    paths: ['balanceproof/**', '.github/workflows/balanceproof.yml']
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: Deploy even if the Pages check reports that Pages is off
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: balanceproof-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: balanceproof
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: balanceproof/package-lock.json
+      - run: npm ci
+      - name: Engine and exporter tests
+        run: npm test
+      - name: Build the site
+        run: npm run build
+      - name: Check the built site in a real browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+          npm run check
+      - name: Keep the site for deployment
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: balanceproof/dist
+
+  pages:
+    name: Is GitHub Pages switched on?
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: read
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force_deploy }}
+        run: |
+          type=$(gh api "repos/${{ github.repository }}/pages" --jq .build_type 2>/dev/null || true)
+          if [ "$type" = "workflow" ] || [ "$FORCE" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Site not published::GitHub Pages is not switched on for this repository. Open Settings > Pages, set Source to GitHub Actions, then run this workflow again."
+          fi
+
+  deploy:
+    needs: pages
+    if: needs.pages.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

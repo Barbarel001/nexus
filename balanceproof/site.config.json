@@ -18,7 +18,8 @@
     "proUrl": "",
     "practiceUrl": "",
     "polarOrganizationId": "",
-    "gumroadProductId": ""
+    "gumroadProductId": "",
+    "polarSandbox": false
   },
   "free": {
     "statementsPerDay": 3

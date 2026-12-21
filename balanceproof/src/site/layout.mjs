@@ -4,7 +4,8 @@ export const MARK = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14l
 
 // CSP: the converter pages may only talk to their own origin. The activation page may also reach the licence API.
 const CSP_APP = "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
-const CSP_ACTIVATE = CSP_APP.replace("connect-src 'self'", "connect-src 'self' https://api.polar.sh https://api.gumroad.com");
+export const polarApi = (cfg) => (cfg.checkout.polarSandbox ? 'https://sandbox-api.polar.sh' : 'https://api.polar.sh');
+const cspActivate = (cfg) => CSP_APP.replace("connect-src 'self'", `connect-src 'self' ${cfg.checkout.provider === 'gumroad' ? 'https://api.gumroad.com' : polarApi(cfg)}`);
 
 /**
  * p: { path, title, description, body, crumbs?, jsonld?, app?, activate?, noindex? }
@@ -27,7 +28,7 @@ export function page(p, cfg) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-${A ? '' : `<meta http-equiv="Content-Security-Policy" content="${p.activate ? CSP_ACTIVATE : CSP_APP}">\n`}<meta name="referrer" content="no-referrer">
+${A ? '' : `<meta http-equiv="Content-Security-Policy" content="${p.activate ? cspActivate(cfg) : CSP_APP}">\n`}<meta name="referrer" content="no-referrer">
 <title>${esc(p.title)}</title>
 ${A ? `<meta name="claude:search" content="${esc(cfg.brand)} preview: bank statement PDF to CSV, Excel and QuickBooks converter that runs in the browser and proves every row against the statement balances">` : ''}
 <meta name="description" content="${esc(p.description)}">

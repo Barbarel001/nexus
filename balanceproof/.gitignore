@@ -5,3 +5,4 @@ test/fixtures/
 *.pem
 *.key
 .env
+private/
