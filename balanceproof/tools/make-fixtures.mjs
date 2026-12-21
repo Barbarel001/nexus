@@ -628,6 +628,117 @@ const gens = {
     if (checks.length !== 7) throw new Error(`us_checks_twice: expected 7 cheques, got ${checks.length}`);
     await d.save('us_checks_twice', truthOf(tx, { opening: open, closing: tx.at(-1).bal, status: 'reconciled' }));
   },
+  // 22. Card statement modelled on the third outside sample that failed. Page one sets two boxes side by side, so
+  //     unrelated labels share a line ("New Balance $x   Purchases and Adjustments + $y", a payoff figure beside the
+  //     rewards "Previous Balance" in points). The period stands alone on a line. Each group of rows opens with its
+  //     subtotal, undated, and one heading consists only of column words ("PAYMENTS AND OTHER CREDITS"). Sentences
+  //     start with "Check here" and "additional charges". An interest table repeats the interest figure.
+  async card_subtotals() {
+    const r = rng(221), prev = 245223, pay = 200000, cred = 2999, interest = 1842;
+    const who = 'ALEX MORGAN XXXX XXXX XXXX 4321', shops = ['Car Wash', 'Whole Foods', 'Taco Stand', 'Corner Diner', 'Pizza Place', 'Online Market', 'Supercenter', 'Fuel Stop', 'Parts Store', 'Food Delivery', 'Streaming Plus', 'Pancake House'], towns = ['Palo Alto CA', 'San Francisco CA', 'Sacramento CA'];
+    const buys = Array.from({ length: 47 }, (_, i) => { const post = addDays('2025-10-07', Math.floor(i * 0.62)); return { date: post, trans: addDays(post, -1 - Math.floor(r() * 2)), desc: `${shops[Math.floor(r() * shops.length)]} ${towns[Math.floor(r() * towns.length)]}`, amount: -(Math.floor(r() * 9000) + 499) }; });
+    const purch = -buys.reduce((n, t) => n + t.amount, 0), newBal = prev - pay - cred + purch + interest;
+    const payRow = { date: '2025-11-02', trans: '2025-11-02', desc: 'Pymt - Thank You', amount: pay }, credRow = { date: '2025-11-01', trans: '2025-10-31', desc: 'Corner Diner', amount: cred, short: true };
+    const intRow = { date: '2025-11-05', trans: '2025-11-05', desc: 'Interest Charge on Purchases', amount: -interest, noRef: true };
+    const d = await Doc.make('Helvetica', 8); let pageNo = 0;
+    d.onPage = (q) => { pageNo++; q.t(`Page ${pageNo} of 5`, 555, { y: 30, size: 7 }); if (pageNo > 1) q.t('Alex Morgan Closing Date 11/05/2025', 58, { y: 40, size: 7 }); };
+    d.onPage(d);
+    const R = (label, value, xr = 597) => { d.t(label, 371); d.t(value, xr, { right: true }); };
+    d.t('Account Number XXXX XXXX XXXX 4321', 58); d.nl();
+    d.t('SUMMARY OF ACCOUNT ACTIVITY', 367, { bold: true }); d.nl();
+    d.t('October 06, 2025 - November 05, 2025', 58); d.nl();
+    R('Previous Balance', '$' + US(prev)); d.nl();
+    d.t('PAYMENT INFORMATION', 60, { bold: true }); R('Payments', '- $' + US(pay)); d.nl();
+    R('Other Credits', '- $' + US(cred)); d.nl();
+    d.t('New Balance', 65); d.t('$' + US(newBal), 350, { right: true }); R('Purchases and Adjustments', '+ $' + US(purch)); d.nl();
+    d.t('$' + US(Math.round(newBal / 100)), 350, { right: true }); R('Balance Transfers', '+ $0.00'); d.nl();
+    d.t('Minimum Payment Due', 65); d.nl();
+    R('Cash Advances', '+ $0.00'); d.nl();
+    d.t('Payment Due Date', 65); d.t('12/02/2025', 350, { right: true }); R('Fees Charged', '+ $0.00'); d.nl();
+    d.t('Late Payment Warning:', 74, { bold: true }); R('Interest Charged', '+ $' + US(interest)); d.nl();
+    d.t('If we do not receive your minimum payment by the date listed above, you may have', 73, { size: 7 }); d.nl();
+    R('New Balance', '$' + US(newBal)); d.nl();
+    d.t('to pay a late fee up to $40.00.', 73, { size: 7 }); d.nl();
+    R('Statement End Date', 'November 05, 2025'); d.nl();
+    d.t('Minimum Payment Warning:', 73, { bold: true }); d.nl();
+    R('Days in Billing Cycle', '31'); d.nl();
+    d.t('If you make only the minimum payment each period, you will pay more in interest', 74, { size: 7 }); d.nl();
+    d.t('and it will take you longer to pay off your balance. For example:', 73, { size: 7 }); d.t('CREDIT LINE SUMMARY', 367, { bold: true }); d.nl();
+    R('Total Credit Line', '$6,580.00', 593); d.nl();
+    d.t('If you make no', 88); d.t('You will pay off the', 180); d.nl();
+    d.t('And you will end up', 264); R('Credit Line for Cash', '$1,316.00', 593); d.nl();
+    d.t('additional charges using', 70); d.t('balance shown on', 170); d.nl();
+    d.t('paying an estimated', 263); d.nl();
+    d.t('this card and each', 82); d.t('this statement in', 180); R('Total Available Credit', '$4,118.19', 593); d.nl();
+    d.t('total of ...', 282); d.nl();
+    d.t('month you pay ...', 84); d.t('about ...', 190); d.t('$1,316.00', 593, { right: true }); d.nl();
+    d.t('Available Credit for Cash', 381); d.nl();
+    d.t('Only the minimum', 86); d.nl();
+    d.t('19 years', 193); d.t('$8,385.00', 318, { right: true }); d.nl();
+    d.t('Payment', 100); d.t('REWARDS SUMMARY', 150, { bold: true }); d.nl();
+    d.t('$3,852.00', 318, { right: true }); R('Previous Balance', '26,227'); d.nl();
+    d.t('$107.00', 130, { right: true }); d.t('3 years', 193); d.t('(Savings = $4,533.00)', 250); d.nl();
+    R('Earned', '+ 2,429'); d.nl();
+    d.t('If you would like information about credit counseling services,', 109, { size: 7 }); R('Redeemed', '- 0'); d.nl();
+    d.t('call 844-555-0108.', 177, { size: 7 }); R('Other Adjustments', '+ 0'); d.nl();
+    R('Current Balance', '= 28,656'); d.nl();
+    d.t(`Easy Pay: Your next automatic payment of $${US(newBal)} is scheduled for December 2, 2025. The automatic payment will be`, 58, { size: 7 }); d.nl();
+    d.t('reduced by any credits that post before the due date and will not exceed the outstanding balance.', 58, { size: 7 }); d.nl();
+    d.t('Congratulations! We have increased your credit line to $6,580.00.', 58, { size: 7 }); d.nl(2);
+    d.t('Please tear at perforation and make payment payable to Card Services. SEE REVERSE FOR IMPORTANT INFORMATION.', 148, { size: 7 }); d.nl();
+    d.t('Account Ending 4321', 367); d.nl();
+    d.t('CARD SERVICES', 70); d.t('New Balance', 367); d.t('$' + US(newBal), 575, { right: true }); d.nl();
+    d.t('PO BOX 84064', 70); d.nl();
+    d.t('COLUMBUS GA 31908-4064', 70); d.t('Minimum Payment Due', 367); d.t('$' + US(Math.round(newBal / 100)), 575, { right: true }); d.nl();
+    d.t('Payment Due Date 12/02/25', 367); d.nl();
+    d.t('Check here for any address changes and', 81, { size: 7 }); d.nl();
+    d.t('indicate any changes on reverse.', 81, { size: 7 }); d.t('Amount Enclosed', 367); d.nl();
+    d.t('ALEX MORGAN', 70); d.t('CARD SERVICES', 358); d.nl();
+    d.t('500 EXAMPLE PARKWAY', 70); d.t('PO BOX 70168', 358); d.nl();
+    d.newPage();
+    for (const t of ['Payments: You may pay all or part of your Account balance, at any time. However, you must pay at least the Minimum Payment Due by the Payment', 'Due Date each Billing Period. We cannot accept wire transfers or payments that are electronically transmitted without your account', 'number. Late payments, partial payments or payments marked "payment in full" can be accepted by us without losing any of our rights.', 'When Your Mailed Payment Will be Credited.', 'If we receive your mailed payment in proper form at the proper address by 5 p.m. Eastern Time, it will be credited as of that day.']) { d.t(t, 27, { size: 7 }); d.nl(); }
+    d.newPage();
+    const head = (split) => {
+      d.t('Post', 65, { bold: true }); d.t('Trans', 100, { bold: true }); d.t('Reference', 400, { bold: true }); d.nl();
+      d.t('Date', 65, { bold: true }); d.t('Date', 100, { bold: true }); d.t('Description of Transactions', 140, { bold: true }); d.t('Number', 400, { bold: true });
+      if (split) { d.nl(0.45); d.t('Amount', 594, { right: true, bold: true }); d.nl(0.9); } else { d.t('Amount', 594, { right: true, bold: true }); d.nl(1.2); }
+    };
+    const row = (t) => { d.t(D.mmdd(t.date), 65); d.t(D.mmdd(t.trans), 100); d.t(t.desc, 140); if (!t.noRef) d.t('12345678', 400); d.t((t.amount > 0 ? '-$' : '$') + US(t.amount), 594, { right: true }); d.nl(); };
+    d.t('PAYMENTS AND OTHER CREDITS', 65, { bold: true }); d.nl(1.2);
+    head(false);
+    d.t('Payments', 65, { bold: true }); d.t('-$' + US(pay), 594, { right: true, bold: true }); d.nl();
+    row(payRow);
+    d.t('Credits', 65, { bold: true }); d.nl();
+    d.t(who, 65); d.t('-$' + US(cred), 594, { right: true }); d.nl();
+    row(credRow);
+    d.t('NEW TRANSACTIONS', 65, { bold: true }); d.nl(1.2);
+    head(true);
+    d.t(`${who} Total Activity`, 65); d.nl(0.45); d.t('$' + US(purch), 594, { right: true }); d.nl(0.9);
+    let i = 0;
+    for (; i < buys.length && d.room(2); i++) row(buys[i]);
+    d.newPage();
+    for (const t of ['Variable rates: vary with the market based on the Prime Rate.', 'Credit Reporting: We may report information about your Account to credit bureaus. Late payments, missed payments, or other defaults', 'What To Do If You Think You Find A Mistake On Your Statement', 'You must contact us within 60 days after the error appeared on your statement.', '1. The Purchase must have been made in your home state or within 100 miles of your current mailing address, and the price must be', 'more than $50. (Note: Neither of these is necessary if your Purchase was based on an advertisement we mailed to you.)']) { d.t(t, 27, { size: 7 }); d.nl(); }
+    d.newPage();
+    d.t('NEW TRANSACTIONS', 65, { bold: true }); d.nl(1.2);
+    head(false);
+    d.t(`${who} Total Activity`, 65); d.t('$' + US(purch), 594, { right: true }); d.nl();
+    for (; i < buys.length; i++) row(buys[i]);
+    d.t('INTEREST CHARGED', 65, { bold: true }); d.nl(1.2);
+    row(intRow);
+    d.t('TOTAL INTEREST FOR THIS PERIOD', 140, { bold: true }); d.t('$' + US(interest), 594, { right: true, bold: true }); d.nl(1.5);
+    d.t('2025 TOTALS YEAR-TO-DATE', 128, { bold: true }); d.nl();
+    d.t('Total Fees charged in 2025', 128); d.t('Total', 420); d.t('$8.19', 528, { right: true }); d.nl();
+    d.t('Interest charged in 2025', 128); d.t('$' + US(interest), 528, { right: true }); d.nl(1.5);
+    d.t('INTEREST CHARGE CALCULATION', 65, { bold: true }); d.nl();
+    d.t('Annual Percentage Rate (APR)', 87); d.nl();
+    d.t('Your is the annual interest rate on your account.', 65, { size: 7 }); d.nl();
+    d.t('Type of Balance', 67, { bold: true }); d.t('Annual Percentage', 250, { bold: true }); d.t('Balance Subject', 430, { bold: true }); d.t('Interest Charge', 592, { right: true, bold: true }); d.nl();
+    d.t('Rate (APR)', 337, { right: true, bold: true }); d.t('to Interest Rate', 430, { bold: true }); d.nl();
+    for (const [a, b, c] of [['Purchases', '$' + US(112033), '$' + US(interest)], ['Balance Transfer', '$0.00', '$0.00'], ['Cash Advance', '$0.00', '$0.00']]) { d.t(a, 67); d.t('24.99% (v)', 300); d.t(b, 497, { right: true }); d.t(c, 592, { right: true }); d.nl(); }
+    d.t('(v) = variable rate', 508, { size: 7 });
+    const tx = [payRow, credRow, ...buys, intRow];
+    await d.save('card_subtotals', { ...truthOf(tx, { opening: prev, closing: newBal, status: 'reconciled' }), kind: 'card' });
+  },
 };
 
 const only = process.argv[3];
