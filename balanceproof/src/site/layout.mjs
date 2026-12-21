@@ -54,7 +54,7 @@ ${A ? '<p class="note preview-note">Preview build of the hosted site. Pro featur
 ${A ? body.replace(/<a\b[^>]*\bhref="(?!#|https?:|mailto:)[^"]*"[^>]*>([\s\S]*?)<\/a>/g, '<span class="off">$1</span>') : body}
 </main>
 <footer class="foot">
-${A ? '' : `<nav aria-label="Footer"><a href="${rel}">Converter</a><a href="${rel}pricing/">Pricing</a><a href="${rel}privacy/">Privacy</a><a href="${rel}terms/">Terms</a><a href="${rel}guides/">Guides</a><a href="${rel}convert/">Banks</a><a href="${rel}to/">Formats</a><a href="${rel}compare/">Compare</a><a href="${rel}activate/">Activate a licence</a></nav>`}
+${A ? '' : `<nav aria-label="Footer"><a href="${rel}">Converter</a><a href="${rel}pricing/">Pricing</a><a href="${rel}privacy/">Privacy</a><a href="${rel}terms/">Terms</a><a href="${rel}guides/">Guides</a><a href="${rel}convert/">Banks</a><a href="${rel}to/">Formats</a><a href="${rel}compare/">Compare</a><a href="${rel}activate/">Activate a licence</a>${cfg.supportEmail ? `<a href="mailto:${esc(cfg.supportEmail)}">Contact</a>` : ''}</nav>`}
 <p>${esc(cfg.brand)} is an independent tool. It is not affiliated with, endorsed by or sponsored by any bank, card issuer or accounting software maker named on this site. Their names are used only to describe which statements and file formats the tool works with.</p>
 <p>The balance check catches missing and misread rows. It cannot know what a transaction was for. Review converted data before you rely on it.${cfg.legal.owner ? ` © ${new Date().getFullYear()} ${esc(cfg.legal.owner)}.` : ''}</p>
 </footer>

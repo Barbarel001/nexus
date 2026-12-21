@@ -35,7 +35,7 @@ export function corePages(cfg) {
     ['Where does my statement go?', 'Nowhere. The file is read by code running in your browser tab. There is no upload, no account and no server that receives your data. You can switch off your internet connection after the page loads and it still works.'],
     ['Can it open password-protected PDFs?', 'Yes. Enter the password when asked. It is used inside your browser to open the file and is never sent anywhere.'],
     ['What if my statement comes out wrong or is not read at all?', `Banks lay statements out in many ways and ${B} will not know all of them. The proof tells you when one has gone wrong. Under the table there is a link that saves a scrambled copy of the layout to your device: names, addresses, account numbers and descriptions are replaced with random letters and digits, while amounts and dates stay as printed because the fault cannot be found without them. Nothing is sent. You decide whether to pass that file on${cfg.supportEmail ? `, and if you do, send it to ${cfg.supportEmail}` : ''}.`],
-    ['Can I get a refund?', `Yes. If Pro is not right for you, ask within ${cfg.legal.refundDays} days of buying and you get your money back.`],
+    ['Can I get a refund?', `Yes. If Pro is not right for you, ask within ${cfg.legal.refundDays} days of buying and you get your money back.${cfg.supportEmail ? ` Write to ${cfg.supportEmail}.` : ''}`],
   ];
   const home = {
     path: '', app: true,
@@ -127,12 +127,12 @@ ${cfg.supportEmail ? `<p>Questions: <a href="mailto:${esc(cfg.supportEmail)}">${
 ${entry('Terms', `<div class="prose">
 <h2>Using the converter</h2><p>You may use the free converter for personal or business purposes. Convert only statements you have the right to handle.</p>
 <h2>Licences</h2><p>A Pro licence unlocks the paid features for one person. A Practice licence covers up to five people working in the same firm. Licences are not to be resold or shared outside those limits.</p>
-<h2>Refunds</h2><p>Ask within ${cfg.legal.refundDays} days of buying and your payment is refunded.</p>
+<h2>Refunds</h2><p>Ask within ${cfg.legal.refundDays} days of buying and your payment is refunded.${cfg.supportEmail ? ` Write to <a href="mailto:${esc(cfg.supportEmail)}">${esc(cfg.supportEmail)}</a>.` : ''}</p>
 <h2>Accuracy</h2><p>${B} checks its output against the balances printed on the statement and tells you when they do not agree. That check catches missing and misread rows. It cannot confirm what a transaction was for, and a statement with no balances cannot be checked at all. You are responsible for reviewing converted data before relying on it for accounting, tax, lending or legal purposes.</p>
 <h2>No professional advice</h2><p>${B} is a file conversion tool. It does not give accounting, tax or legal advice.</p>
 <h2>Liability</h2><p>The tool is provided as is. To the extent the law allows, liability for any loss arising from its use is limited to the amount you paid for it.</p>
 <h2>Third-party names</h2><p>${B} is independent of the banks, card issuers and software makers named on this site. Their names describe compatibility only.</p>
-${cfg.legal.owner ? `<h2>Who runs this site</h2><p>${esc(cfg.legal.owner)}${cfg.supportEmail ? `, <a href="mailto:${esc(cfg.supportEmail)}">${esc(cfg.supportEmail)}</a>` : ''}.</p>` : ''}
+${cfg.legal.owner ? `<h2>Who runs this site</h2><p>${esc(cfg.legal.owner)}${cfg.supportEmail ? `, <a href="mailto:${esc(cfg.supportEmail)}">${esc(cfg.supportEmail)}</a>` : ''}.</p>` : cfg.supportEmail ? `<h2>Contact</h2><p><a href="mailto:${esc(cfg.supportEmail)}">${esc(cfg.supportEmail)}</a></p>` : ''}
 </div>`)}`,
   };
 
