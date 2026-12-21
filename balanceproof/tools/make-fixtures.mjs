@@ -739,6 +739,35 @@ const gens = {
     const tx = [payRow, credRow, ...buys, intRow];
     await d.save('card_subtotals', { ...truthOf(tx, { opening: prev, closing: newBal, status: 'reconciled' }), kind: 'card' });
   },
+  // 23. The date printed after the amounts: DESCRIPTION | CHEQUE/DEBIT | DEPOSIT/CREDIT | DATE | BALANCE.
+  //     Dates are written "DEC03" with no space, the period as "NOV 27/26 - DEC 31/26", the balance only on the last
+  //     row of each day, and the statement opens with a BALANCE FORWARD row. Nothing states a closing balance.
+  //     Modelled on what is known of TD Canada Trust's layout. No real statement of that bank was seen.
+  async ca_date_after() {
+    const open = 318642, tx = makeTxns(2323, 52, '2026-11-28', 33, open, 0);
+    const d = await Doc.make('Helvetica', 8);
+    const gl = (s) => { const p = P(s); return `${MON[p.m - 1].toUpperCase()}${z(p.d)}`; };
+    const head = () => { d.t('DESCRIPTION', 40, { bold: true }); d.t('CHEQUE/DEBIT', 345, { right: true, bold: true }); d.t('DEPOSIT/CREDIT', 440, { right: true, bold: true }); d.t('DATE', 458, { bold: true }); d.t('BALANCE', 565, { right: true, bold: true }); d.nl(1.4); };
+    d.onPage = (dd) => { dd.t('Maple Shore Bank', 40, { bold: true, size: 13 }); dd.t(`Page ${dd.pages} of 2`, 565, { right: true, size: 7 }); dd.nl(2); };
+    d.onPage(d);
+    d.t('Statement of Account', 40, { bold: true }); d.nl(1.6);
+    d.t('Branch No.', 40); d.t('1042', 120); d.t('Account No.', 300); d.t('1042-6187395', 380); d.nl();
+    d.t('Account Type', 40); d.t('UNLIMITED CHEQUING ACCOUNT', 120); d.nl();
+    d.t('STATEMENT FROM - TO', 40); d.t('NOV 27/26 - DEC 31/26', 160); d.nl(2.2);
+    head();
+    d.t('BALANCE FORWARD', 40); d.t('NOV27', 458); d.t(US(open), 565, { right: true }); d.nl();
+    tx.forEach((t, i) => {
+      if (!d.room(3)) { d.newPage(); head(); }
+      d.t(t.lines[0], 40);
+      d.t(US(t.amount), t.amount < 0 ? 345 : 440, { right: true });
+      d.t(gl(t.date), 458);
+      if (i === tx.length - 1 || tx[i + 1].date !== t.date) d.t(US(t.bal), 565, { right: true });
+      d.nl();
+    });
+    d.nl(1.5);
+    d.t('Please check this statement and report any errors within 30 days of the statement date.', 40, { size: 7 });
+    await d.save('ca_date_after', truthOf(tx, { opening: open, closing: tx.at(-1).bal, status: 'chain' }));
+  },
 };
 
 const only = process.argv[3];

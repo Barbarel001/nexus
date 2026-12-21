@@ -89,6 +89,30 @@ function annotate(ln, ctx) {
   if (ln.blocks.length < 2 || (ln.date2 && ln.blocks.length < 2)) ln.blocks = [];
 }
 
+// Some banks print the date after the amounts: description | withdrawals | deposits | date | balance. No line then
+// starts with a date and nothing would be read. When the dates on the lines that carry money line up in one column
+// away from the start of the line, and such lines are the rule (most money lines have one, and they clearly outnumber
+// the lines that do start with a date), that column gives each row its date.
+function midDateColumn(lines) {
+  const key = (d) => Math.round((d.x0 + d.x1) / 20);
+  const cand = [], twice = []; let led = 0, loose = 0;
+  for (const ln of lines) {
+    if (!ln.amts.length) continue;
+    if (ln.blocks.length) { twice.push(ln); continue; }   // a second date in the description can make a row look like a list of pairs
+    if (ln.lead) { led++; continue; }
+    loose++;
+    for (const d of ln.dates) if (d.wi > 0) cand.push({ ln, d, k: key(d) });
+  }
+  if (cand.length < 3) return;
+  const n = {}; for (const c of cand) n[c.k] = (n[c.k] || 0) + 1;
+  const around = (k) => (n[k - 1] || 0) + (n[k] || 0) + (n[k + 1] || 0);
+  const best = Object.keys(n).map(Number).sort((a, b) => around(b) - around(a) || n[b] - n[a])[0];
+  const col = cand.filter((c) => Math.abs(c.k - best) <= 1), rows = new Set(col.map((c) => c.ln)).size;
+  if (rows < 3 || rows < 2 * led || rows < 0.5 * loose) return;
+  for (const ln of twice) { const d = ln.dates.find((x) => x.wi > 0 && Math.abs(key(x) - best) <= 1); if (d && !ln.lead) { col.push({ ln, d }); ln.blocks = []; } }
+  for (const c of col) if (!c.ln.lead) { c.d.mid = true; c.ln.lead = c.d; c.ln.date2 = null; }
+}
+
 const lastMatchIndex = (re, s) => { let idx = -1, m; const g = new RegExp(re.source, 'g'); while ((m = g.exec(s))) { idx = m.index; if (m[0] === '') g.lastIndex++; } return idx; };
 
 // A summary printed across the page: one line of labels ("Previous balance ... New balance") with the figures on the line
@@ -386,7 +410,7 @@ function rowValues(ln, cols, labels) {
 function descWords(ln, skipAmts, dateCols) {
   const drop = new Set();
   const d = ln.lead;
-  if (d) { for (let k = 0; k < d.wi + d.len; k++) drop.add(k); if (ln.date2) for (let k = 0; k < ln.date2.len; k++) drop.add(ln.date2.wi + k); }
+  if (d) { for (let k = d.mid ? d.wi : 0; k < d.wi + d.len; k++) drop.add(k); if (ln.date2) for (let k = 0; k < ln.date2.len; k++) drop.add(ln.date2.wi + k); }
   for (const dt of ln.dates) if (dt !== d && dt !== ln.date2 && dateCols.has(Math.round(dt.x0 / 8))) for (let k = 0; k < dt.len; k++) drop.add(dt.wi + k);
   for (const a of skipAmts) {
     ln.used.forEach((u, k) => { if (u >= 2 && ln.words[k].x0 >= a.x0 - 0.01 && ln.words[k].x1 <= (a.x1m || a.x1) + 0.01) drop.add(k); });
@@ -516,7 +540,7 @@ function extractItems(lines, table, ctx) {
           cur = null; pend = null; lastLine = ln; continue;
         }
         const t = push(ln, ln.lead, vals, words, apart);
-        if (ln.sec === 'checks') { const m = /^(\d{2,9})\*?$/.exec(t.ref || (ln.lead.wi === 1 ? ln.words[0].str : (words[0] || {}).str || '')); if (m) { t.checkNo = m[1]; if (!/[A-Za-z]/.test(t.parts.join(''))) { t.parts = [`Check ${m[1]}`]; t.grid = true; } } }
+        if (ln.sec === 'checks') { const m = /^(\d{2,9})\*?$/.exec(t.ref || (ln.lead.wi === 1 && !ln.lead.mid ? ln.words[0].str : (words[0] || {}).str || '')); if (m) { t.checkNo = m[1]; if (!/[A-Za-z]/.test(t.parts.join(''))) { t.parts = [`Check ${m[1]}`]; t.grid = true; } } }
         pend = null;
       } else if (amountLast && words.length) {
         pend = { ln, date: ln.lead, words: [...words], first: ln, last: ln, n: 1, extra: apart }; cur = null;
@@ -659,8 +683,10 @@ export function parseStatement(pages, opts = {}) {
   ctx.spaceGroup = detectSpaceGroup(lines, style);
   ctx.dMonYear2 = detectDMonYear2(lines, ctx);
   for (const ln of lines) annotate(ln, ctx);
-  // Where do dates and descriptions start? Section headings sit left of the description column.
-  const dx = lines.filter((l) => l.lead && l.words[l.lead.wi + l.lead.len]).map((l) => l.words[(l.date2 || l.lead).wi + (l.date2 || l.lead).len]).filter(Boolean).map((w) => w.x0).sort((a, b) => a - b);
+  midDateColumn(lines);
+  // Where do dates and descriptions start? Section headings sit left of the description column. Where the date comes
+  // after the amounts the description is the first column, headings start level with it, and the rule says nothing.
+  const dx = lines.filter((l) => l.lead && !l.lead.mid && l.words[l.lead.wi + l.lead.len]).map((l) => l.words[(l.date2 || l.lead).wi + (l.date2 || l.lead).len]).filter(Boolean).map((w) => w.x0).sort((a, b) => a - b);
   const geo = { descX: dx.length >= 3 ? dx[Math.floor(dx.length / 2)] : null };
   for (const ln of lines) classify(ln, geo);
   summaryAcross(lines);

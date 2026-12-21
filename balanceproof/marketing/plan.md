@@ -74,7 +74,7 @@ What would change that: a channel with far higher value per customer. The realis
 
 ## 5. Search
 
-The site ships 71 pages built for specific queries: one per bank, one per export format, one per audience, and six guides. Search traffic takes months on a new address and needs links.
+The site ships 72 pages built for specific queries: one per bank, one per export format, one per audience, and six guides. Search traffic takes months on a new address and needs links.
 
 - Buy a domain before launch. A `github.io` subpage ranks poorly and looks temporary.
 - The guides are the link magnets. "How to check a converted bank statement in two minutes" is useful to people who never use the tool.

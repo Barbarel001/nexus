@@ -106,8 +106,8 @@ export function matchDate(words, i, ctx = {}) {
     const mo = monthOf(m[2]), d = +m[1];
     if (mo && d >= 1 && d <= 31) return { len: 1, kind: 'name', d, m: mo, y: m[3] ? fullYear(+m[3]) : undefined };
   }
-  // Jan15, Jan-15-2026
-  if ((m = /^([A-Za-zÀ-ÿ]{3,9})[-/.](\d{1,2})(?:[-/.,](\d{4}|\d{2}))?$/.exec(s0))) {
+  // Jan-15, Jan-15-2026, and DEC03 with nothing between
+  if ((m = /^([A-Za-zÀ-ÿ]{3,9})[-/.]?(\d{1,2})(?:[-/.,](\d{4}|\d{2}))?$/.exec(s0))) {
     const mo = monthOf(m[1]), d = +m[2];
     if (mo && d >= 1 && d <= 31) return { len: 1, kind: 'name', d, m: mo, y: m[3] ? fullYear(+m[3]) : undefined };
   }
@@ -124,6 +124,8 @@ export function matchDate(words, i, ctx = {}) {
       return { len: 2, kind: 'name', d, m: mo, y2cand: w2 && /^\d{2}$/.test(w2.str) ? +w2.str : undefined };
     }
   }
+  // NOV 27/26: month, then day/two-digit year
+  if (monthOf(s0) && (m = /^(\d{1,2})\/(\d{2})$/.exec(s1)) && +m[1] >= 1 && +m[1] <= 31) return { len: 2, kind: 'name', d: +m[1], m: monthOf(s0), y: fullYear(+m[2]) };
   // Jan 15[,] [2026]
   if (monthOf(s0) && /^\d{1,2}(?:st|nd|rd|th)?,?$/.test(w1.str)) {
     const d = parseInt(w1.str, 10), mo = monthOf(s0);

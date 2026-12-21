@@ -1,14 +1,14 @@
 // landings.mjs — pages for banks, export formats, audiences and guides.
 // Bank pages describe compatibility by country-level layout facts. They never claim a
 // bank-specific test that was not run, and each one says that no real statement from that bank has been tested.
-// A bank whose layout is known not to work gets no page: TD Canada Trust prints the date after the amounts,
-// and the parser needs the date to come first.
+// A bank whose layout is known not to work gets no page. TD Canada Trust prints the date after the amounts: that
+// order is read since layout 23, which is modelled on it without a real statement to confirm.
 import { entry, tool, faq, faqLd, esc } from './layout.mjs';
 
 const COUNTRY = {
   US: { name: 'United States', layout: 'US statements usually print dates as month and day, often without the year, and many split the month into separate lists of deposits, withdrawals and cheques instead of one running table.', handles: 'takes the year from the statement period and the direction of each row from the section it sits in' },
   UK: { name: 'United Kingdom', layout: 'UK current-account statements usually have Paid out, Paid in and Balance columns, print the date once for all of a day\'s transactions, and carry "balance brought forward" lines between pages.', handles: 'carries the date down to every row, joins entries that run over several lines, and treats the forward lines as checkpoints instead of transactions' },
-  CA: { name: 'Canada', layout: 'Canadian statements usually list withdrawals and deposits in separate columns beside a running balance, with dates written as a month name and day, in English or French.', handles: 'reads both column headings and uses the running balance to confirm the direction of every row' },
+  CA: { name: 'Canada', layout: 'Canadian statements usually list withdrawals and deposits in separate columns beside a running balance, with dates written as a month name and day, in English or French. Some print the date after the amounts instead of at the start of the row.', handles: 'reads both column headings, finds the date wherever its column sits, and uses the running balance to confirm the direction of every row' },
   AU: { name: 'Australia', layout: 'Australian statements usually show Debit, Credit and Balance columns, write dates as day and month name, and mark balances CR or DR.', handles: 'reads the CR and DR markers and proves each row against the balance beside it' },
   IN: { name: 'India', layout: 'Indian statements usually use day/month/year dates, group digits in lakhs and crores (1,23,456.78), and carry a cheque or reference number and a value date on each row. E-statements sent by email are often password-protected.', handles: 'reads lakh grouping, moves reference numbers into their own column, and opens password-protected files with the password you type, on your device' },
   INTL: { name: 'International', layout: 'Statements from multi-currency and app-based accounts are usually simple tables with a date, a description, an amount and a balance, sometimes newest first.', handles: 'detects newest-first order and puts the rows back in date order before proving them' },
@@ -17,7 +17,7 @@ const COUNTRY = {
 export const BANKS = [
   ['Chase', 'chase', 'US'], ['Bank of America', 'bank-of-america', 'US'], ['Wells Fargo', 'wells-fargo', 'US'], ['Citibank', 'citibank', 'US'], ['Capital One', 'capital-one', 'US'], ['U.S. Bank', 'us-bank', 'US'], ['PNC', 'pnc', 'US'], ['TD Bank', 'td-bank', 'US'], ['Truist', 'truist', 'US'], ['American Express', 'american-express', 'US', 'card'], ['Discover', 'discover', 'US', 'card'], ['Navy Federal Credit Union', 'navy-federal', 'US'], ['USAA', 'usaa', 'US'], ['Charles Schwab', 'charles-schwab', 'US'], ['Ally Bank', 'ally', 'US'], ['Regions Bank', 'regions', 'US'], ['Fifth Third Bank', 'fifth-third', 'US'], ['Citizens Bank', 'citizens', 'US'], ['KeyBank', 'keybank', 'US'], ['Huntington', 'huntington', 'US'],
   ['Barclays', 'barclays', 'UK'], ['HSBC', 'hsbc', 'UK'], ['Lloyds Bank', 'lloyds', 'UK'], ['NatWest', 'natwest', 'UK'], ['Santander', 'santander', 'UK'], ['Nationwide', 'nationwide', 'UK'], ['Halifax', 'halifax', 'UK'], ['TSB', 'tsb', 'UK'], ['Monzo', 'monzo', 'UK'], ['Starling Bank', 'starling', 'UK'],
-  ['RBC Royal Bank', 'rbc', 'CA'], ['Scotiabank', 'scotiabank', 'CA'], ['BMO', 'bmo', 'CA'], ['CIBC', 'cibc', 'CA'],
+  ['RBC Royal Bank', 'rbc', 'CA'], ['TD Canada Trust', 'td-canada-trust', 'CA'], ['Scotiabank', 'scotiabank', 'CA'], ['BMO', 'bmo', 'CA'], ['CIBC', 'cibc', 'CA'],
   ['Commonwealth Bank', 'commonwealth-bank', 'AU'], ['Westpac', 'westpac', 'AU'], ['ANZ', 'anz', 'AU'], ['NAB', 'nab', 'AU'],
   ['HDFC Bank', 'hdfc-bank', 'IN'], ['ICICI Bank', 'icici-bank', 'IN'], ['State Bank of India', 'sbi', 'IN'], ['Axis Bank', 'axis-bank', 'IN'], ['Kotak Mahindra Bank', 'kotak', 'IN'],
   ['Wise', 'wise', 'INTL'], ['Revolut', 'revolut', 'INTL'],
