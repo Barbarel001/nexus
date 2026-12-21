@@ -25,7 +25,10 @@ try {
   page.on('console', (m) => { if (m.type() === 'error' && !offline) problems.push(`console: ${m.text()}`); });
   page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`));
   page.on('request', (r) => { const u = r.url(); if (!u.startsWith(BASE) && !u.startsWith('blob:') && !u.startsWith('data:')) outside.push(u); });
-  page.on('requestfailed', (r) => { if (!offline) problems.push(`requestfailed: ${r.url()}`); });
+  // A request the browser cancelled itself (ERR_ABORTED) is not a failure: leaving a page does that to a download still in flight,
+  // and every page fetches the PDF library in the background. Everything else is reported with its reason, and so is any HTTP error.
+  page.on('requestfailed', (r) => { const why = (r.failure() || {}).errorText || ''; if (!offline && !/ERR_ABORTED/.test(why)) problems.push(`requestfailed: ${r.url()} ${why}`); });
+  page.on('response', (r) => { if (r.status() >= 400 && !offline) problems.push(`http ${r.status()}: ${r.url()}`); });
   await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP ${e.violatedDirective} ${e.blockedURI}`)));
 
   // 1. home page, sample statement through pdf.js under the page's security policy
