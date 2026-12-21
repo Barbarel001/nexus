@@ -33,7 +33,7 @@ export function itemToWords(item, page) {
   let acc = 0, start = -1, startAcc = 0, i = 0, cur = '';
   const flush = (endAcc) => {
     if (start < 0) return;
-    out.push({ str: cur, x0: item.x + startAcc * scale, x1: item.x + endAcc * scale, y: item.y, h: item.h, page });
+    out.push({ str: cur, x0: item.x + startAcc * scale, x1: item.x + endAcc * scale, y: item.y, h: item.h, page, ...(item.conf === undefined ? null : { conf: item.conf }) });
     start = -1; cur = '';
   };
   for (const ch of s) {
@@ -113,6 +113,7 @@ function mergeGlued(words) {
       const em = Math.max(p.h, w.h, 4);
       if (gap < 0.12 * em && gap > -0.5 * em) {
         p.str += w.str; p.x1 = Math.max(p.x1, w.x1); p.h = Math.max(p.h, w.h);
+        if (w.conf !== undefined) p.conf = Math.min(p.conf === undefined ? 100 : p.conf, w.conf);   // a word read by OCR is as sure as its least sure piece
         continue;
       }
     }

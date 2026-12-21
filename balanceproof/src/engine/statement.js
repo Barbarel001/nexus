@@ -6,8 +6,8 @@
 // prove the result.
 import { buildLines } from './words.js';
 import { parseAmount, detectNumberStyle, matchDate, CUR_WORD, iso, isoToDays, validYMD } from './tokens.js';
-import { BAL_FORWARD, BAL_OPEN, BAL_CLOSE, TOTAL, FOOTER, SECTIONS, HDR, CARD_HINTS, BANK_HINTS, WORDS_IN, WORDS_OUT, SKIP_HARD, FRAGMENT, norm } from './lexicon.js';
-import { resolveSegment, summarize } from './reconcile.js';
+import { BAL_FORWARD, BAL_OPEN, BAL_CLOSE, TOTAL, FOOTER, SECTIONS, HDR, CARD_HINTS, BANK_HINTS, WORDS_IN, WORDS_OUT, SKIP_HARD, FRAGMENT, RULED, norm } from './lexicon.js';
+import { resolveSegment, summarize, hint } from './reconcile.js';
 
 export const printedSign = (a) => a.sign || (a.marker === 'CR' || a.marker === 'H' ? 1 : a.marker === 'DR' || a.marker === 'S' || a.marker === 'paren' ? -1 : 0);
 const signedBal = (a) => (printedSign(a) < 0 ? -a.cents : a.cents);
@@ -89,39 +89,106 @@ function annotate(ln, ctx) {
   if (ln.blocks.length < 2 || (ln.date2 && ln.blocks.length < 2)) ln.blocks = [];
 }
 
+// Some banks print the date after the amounts: description | withdrawals | deposits | date | balance. No line then
+// starts with a date and nothing would be read. When the dates on the lines that carry money line up in one column
+// away from the start of the line, and such lines are the rule (most money lines have one, and they clearly outnumber
+// the lines that do start with a date), that column gives each row its date.
+function midDateColumn(lines) {
+  const key = (d) => Math.round((d.x0 + d.x1) / 20);
+  const cand = [], twice = []; let led = 0, loose = 0;
+  for (const ln of lines) {
+    if (!ln.amts.length) continue;
+    if (ln.blocks.length) { twice.push(ln); continue; }   // a second date in the description can make a row look like a list of pairs
+    if (ln.lead) { led++; continue; }
+    loose++;
+    for (const d of ln.dates) if (d.wi > 0) cand.push({ ln, d, k: key(d) });
+  }
+  if (cand.length < 3) {
+    // Too few rows to see a column. A heading that names the date after the description ("Description | Booking Date |
+    // Amount") says the same thing, and the dates standing under it are the dates of their rows.
+    const under = [];
+    for (const ln of lines) {
+      if (ln.amts.length || ln.dates.length || ln.words.length < 3 || ln.words.length > 12) continue;
+      const rs = ln.words.map((w) => { const part = w.str.toLowerCase().replace(/[():*]/g, ''); return Object.keys(HDR).find((r) => HDR[r].test(part)) || null; });
+      const di = rs.indexOf('date');
+      if (di < 1 || !rs.slice(0, di).includes('desc') || !rs.some((r) => ['amount', 'debit', 'credit', 'balance'].includes(r))) continue;
+      const first = !rs[di - 1] && ln.words[di].x0 - ln.words[di - 1].x1 < 1.2 * ln.h ? ln.words[di - 1] : ln.words[di];
+      under.push({ x0: first.x0 - 6, x1: ln.words[di].x1 + 6, page: ln.page, y: ln.y });
+    }
+    // (not where rows under that heading lead with a date after all; rows led by a date on another page, such as a list
+    // of pending items in a layout of its own, say nothing about this table)
+    for (const h of under) h.led = lines.some((l) => l.page === h.page && l.y > h.y && l.amts.length && l.lead && !l.blocks.length);
+    for (const c of cand) if (under.some((h) => !h.led && h.page === c.ln.page && h.y < c.ln.y && Math.min(c.d.x1, h.x1) - Math.max(c.d.x0, h.x0) > 0)) { c.d.mid = true; c.ln.lead = c.d; c.ln.date2 = null; }
+    return;
+  }
+  const n = {}; for (const c of cand) n[c.k] = (n[c.k] || 0) + 1;
+  const around = (k) => (n[k - 1] || 0) + (n[k] || 0) + (n[k + 1] || 0);
+  const best = Object.keys(n).map(Number).sort((a, b) => around(b) - around(a) || n[b] - n[a])[0];
+  const col = cand.filter((c) => Math.abs(c.k - best) <= 1), rows = new Set(col.map((c) => c.ln)).size;
+  if (rows < 3 || rows < 2 * led || rows < 0.5 * loose) return;
+  for (const ln of twice) { const d = ln.dates.find((x) => x.wi > 0 && Math.abs(key(x) - best) <= 1); if (d && !ln.lead) { col.push({ ln, d }); ln.blocks = []; } }
+  for (const c of col) if (!c.ln.lead) { c.d.mid = true; c.ln.lead = c.d; c.ln.date2 = null; }
+}
+
 const lastMatchIndex = (re, s) => { let idx = -1, m; const g = new RegExp(re.source, 'g'); while ((m = g.exec(s))) { idx = m.index; if (m[0] === '') g.lastIndex++; } return idx; };
 
 // A summary printed across the page: one line of labels ("Previous balance ... New balance") with the figures on the line
 // below. Each label takes the figure printed under it. Nothing is taken unless both labels find a clear figure of their own,
 // because a wrong opening or closing balance would turn a correct statement red.
+// Balances named in one row of labels and printed in the row beneath: "Opening balance | Money out | Money in |
+// Closing balance" over "$71.02 | $169.17 | $322.46 | $224.31", or a single "Current Balance" over "$4,273.57".
 function summaryAcross(lines) {
+  const label = (l) => l && !l.amts.length && !l.lead && l.kind !== 'footer';
   for (let i = 0; i + 1 < lines.length; i++) {
-    const L = lines[i], V = lines[i + 1];
-    if (L.amts.length || L.lead || L.kind === 'footer' || L.words.length < 4) continue;
-    if (V.page !== L.page || V.kind === 'bal' || V.kind === 'footer' || V.lead || V.amts.length < 2 || V.y - L.y > 3 * Math.max(L.h, V.h) + 4) continue;
+    if (!label(lines[i])) continue;
+    // labels that wrap inside their cell ("Closing" over "balance") come as two or three lines set close together
+    const group = [lines[i]];
+    while (group.length < 3) {
+      const nx = lines[i + group.length], pv = group[group.length - 1];
+      if (!label(nx) || nx.page !== pv.page || nx.y - pv.y > 1.05 * Math.max(nx.h, pv.h)) break;
+      group.push(nx);
+    }
+    const L = group[group.length - 1], V = lines[i + group.length];
+    if (!V || V.page !== L.page || V.kind === 'bal' || V.kind === 'footer' || V.lead || !V.amts.length || V.y - L.y > 3 * Math.max(L.h, V.h) + 4) continue;
+    // words stacked in one cell read top to bottom, cells read left to right
+    const ws = group.flatMap((g, gi) => g.words.map((w) => ({ w, gi, k: w.x0 })));
+    if (group.length > 1) for (const p of ws) for (const q of ws) if (q.gi !== p.gi && Math.min(p.w.x1, q.w.x1) - Math.max(p.w.x0, q.w.x0) > 0.5 * Math.min(p.w.x1 - p.w.x0, q.w.x1 - q.w.x0)) p.k = Math.min(p.k, q.w.x0);
+    ws.sort((p, q) => p.k - q.k || p.gi - q.gi || p.w.x0 - q.w.x0);
+    const W = ws.map((p) => p.w);
     const starts = []; let text = '';
-    for (const w of L.words) { starts.push(text.length); text += norm(w.str) + ' '; }
+    for (const w of W) { starts.push(text.length); text += norm(w.str) + ' '; }
     const span = (re) => {
       const m = re.exec(text); if (!m) return null;
       let k0 = 0, k1 = 0;
       starts.forEach((st, k) => { if (st <= m.index) k0 = k; if (st < m.index + m[0].length) k1 = k; });
-      return { k0, k1, x0: L.words[k0].x0, x1: L.words[k1].x1 };
+      const part = W.slice(k0, k1 + 1);
+      return { k0, k1, x0: Math.min(...part.map((w) => w.x0)), x1: Math.max(...part.map((w) => w.x1)) };
     };
     const open = span(BAL_OPEN), close = span(BAL_CLOSE);
-    if (!open || !close || !(open.k1 < close.k0 || close.k1 < open.k0)) continue;
     const under = (lab) => {
       const c = (lab.x0 + lab.x1) / 2;
       const ranked = V.amts.map((a) => ({ a, gap: Math.max(0, a.x0 - lab.x1, lab.x0 - a.x1), d: Math.abs((a.x0 + a.x1) / 2 - c) })).sort((p, q) => p.d - q.d);
-      return ranked[0].gap <= 12 && ranked[0].d < 0.6 * ranked[1].d ? ranked[0].a : null;
+      return ranked[0].gap <= 12 && (ranked.length === 1 || ranked[0].d < 0.6 * ranked[1].d) ? ranked[0].a : null;
     };
-    const a = under(open), b = under(close);
-    if (!a || !b || a === b) continue;
     // "1,204.33 - 1,204.33 + 876.45 = 876.45": the signs standing between the boxes are sums being done, not the sign of a balance
     const lone = V.words.filter((w) => /^[-−–+=]$/.test(w.str));
     const sums = lone.length >= 2 || lone.some((w) => w.str === '=');
     const value = (x) => (sums && x.signTok ? Math.abs(signedBal(x)) : signedBal(x));
-    L.kind = 'total';
-    V.kind = 'bal'; V.bals = [{ type: 'open', cents: value(a) }, { type: 'close', cents: value(b) }];
+    let bals = null;
+    if (open && close && (open.k1 < close.k0 || close.k1 < open.k0)) {
+      if (W.length < 4 || V.amts.length < 2) continue;
+      const a = under(open), b = under(close);
+      if (!a || !b || a === b) continue;
+      bals = [{ type: 'open', cents: value(a), mk: a.marker }, { type: 'close', cents: value(b), mk: b.marker }];
+    } else if (open || close) {
+      // one label with its value beneath. Not the heading of a transaction table, and not a sentence.
+      if (group.some((g) => g.kind === 'header' && g.roles.some((r) => r.role === 'date' || r.role === 'desc')) || W.length > 12 || FRAGMENT.test(text.trim())) continue;
+      const a = under(open || close);
+      if (!a) continue;
+      bals = [{ type: open ? 'open' : 'close', cents: value(a), mk: a.marker }];
+    } else continue;
+    for (const g of group) g.kind = 'total';
+    V.kind = 'bal'; V.bals = bals;
   }
 }
 
@@ -141,17 +208,21 @@ function classify(ln, geo) {
           // keep the right-most number for a keyword, unless other wording stands between the two numbers: then the
           // second number belongs to that wording (two boxes side by side: "New Balance $x   Purchases + $y")
           const between = ln.words.slice(prev.wi + 1, a.wi).some((w, k) => ln.used[prev.wi + 1 + k] === 0 && /[A-Za-zÀ-ÿ]{3,}/.test(w.str));
-          if (!between) { prev.cents = signedBal(a); prev.wi = a.wi; }
-        } else ln.bals.push({ type: cand[0], cents: signedBal(a), wi: a.wi });
+          if (!between) { prev.cents = signedBal(a); prev.wi = a.wi; prev.mk = a.marker; }
+        } else ln.bals.push({ type: cand[0], cents: signedBal(a), wi: a.wi, mk: a.marker });
       }
     }
     if (!ln.bals.length) {
       const type = BAL_FORWARD.test(text) ? 'forward' : BAL_OPEN.test(text) ? 'open' : 'close';
-      ln.bals.push({ type, cents: signedBal(ln.amts[ln.amts.length - 1]) });
+      ln.bals.push({ type, cents: signedBal(ln.amts[ln.amts.length - 1]), mk: ln.amts[ln.amts.length - 1].marker });
     }
+    // "carried forward" ends a page or an account; "brought forward" starts one
+    if (/\bc\/f\b|\bcarried\s+(forward|fwd)\b/.test(text)) for (const b of ln.bals) if (b.type === 'forward') b.cf = true;
     return;
   }
   if (!ln.lead && TOTAL.test(text)) { ln.kind = 'total'; return; }
+  // the turnover lines of an overview ("Outgoing transactions -178,75", "Transaction Summary 1,183.80 5,933.10"): sums, not rows
+  if (!ln.lead && ln.amts.length && /^(outgoing|incoming)\s+transactions\b|\btransaction\s+summary\b/.test(text)) { ln.kind = 'total'; return; }
   const title = () => {
     const t = text.replace(/[-–—(]*\s*(continued|cont'?d)\)?/g, '').replace(/[:.*]+$/g, '').trim();
     if (!t || /\b(union|bank|card\s+(number|ending|account)|limit|line\s+of|score|available|rating|bureau)\b/.test(t)) return false;
@@ -177,7 +248,14 @@ function classify(ln, geo) {
     });
     const distinct = new Set(roles.map((r) => r.role));
     const moneyRoles = ['debit', 'credit', 'balance', 'amount'].filter((r) => distinct.has(r)).length;
-    if (distinct.size >= 2 && roles.length >= 0.4 * ln.words.length && (moneyRoles >= 1 || (distinct.has('date') && distinct.has('desc')))) {
+    // Column headings stand apart from one another. Words that run on as a phrase are a line of detail under a row
+    // ("Service Charge Ref: FT30F004", "Payment reference 1234"), unless every one of them names a column.
+    const apart = !phrase || (distinct.size >= 3 && roles.length === ln.words.length);
+    // The same goes for a line with no date heading that starts where descriptions start and keeps its money words
+    // there, far from where a money column could stand ("Service Charge   Ref: FT30F004" in a two-column description).
+    const money = roles.filter((r) => ['debit', 'credit', 'balance', 'amount'].includes(r.role));
+    const detail = !distinct.has('date') && geo.descX !== null && ln.x0 >= geo.descX - 4 && money.every((r) => r.x0 < geo.descX + 0.2 * ln.pageWidth);
+    if (apart && !detail && distinct.size >= 2 && roles.length >= 0.4 * ln.words.length && (moneyRoles >= 1 || (distinct.has('date') && distinct.has('desc')))) {
       ln.kind = 'header'; ln.roles = roles; return;
     }
   }
@@ -283,19 +361,22 @@ function labelColumns(table, lines) {
   };
   for (const ln of lines) {
     if (ln.kind === 'header') {
-      const roles = cols.map(() => ({})), live = below(ln);
+      const roles = cols.map(() => ({})), live = below(ln), near = [];
       for (const r of ln.roles) {
         if (!['debit', 'credit', 'balance', 'amount'].includes(r.role)) continue;
         if (r.str === 'in' && !hasOut) continue;
-        let best = -1, bd = 1e9;
+        let best = -1, bd = 1e9, bg = 0;
         cols.forEach((c, i) => {
           if (!live[i]) return;
           const gap = Math.max(0, Math.max(c.x0, r.x0) - Math.min(c.x1, r.x1));
           const d = gap + 0.05 * Math.abs(c.x1 - r.x1);
-          if (d < bd) { bd = d; best = i; }
+          if (d < bd) { bd = d; best = i; bg = gap; }
         });
-        if (best >= 0 && bd <= 34) roles[best][r.role] = 1;
+        if (best >= 0 && bd <= 34) near.push({ role: r.role, col: best, gap: bg });
       }
+      // The heading of a column that is empty in this statement ("Credit", when every row is a debit) reaches for the
+      // nearest column that has numbers. It must not take over a column that has a heading standing right above it.
+      for (const q of near) if (!(q.gap > 12 && near.some((o) => o.col === q.col && o.gap <= 2 && o.role !== q.role))) roles[q.col][q.role] = 1;
       const own = roles.map(pick);
       // a second header row directly under the first one completes it ("Paid" / "out")
       if (hdr && hdr.line.idx === ln.idx - 1 && hdr.line.page === ln.page && !hdr.rows) { own.forEach((l, i) => { if (l) hdr.own[i] = l; }); hdr.roleList.push(...ln.roles); hdr.hasDesc = hdr.hasDesc || ln.roles.some((r) => r.role === 'desc'); ln.scope = hdr; hdr.line = ln; continue; }
@@ -386,7 +467,7 @@ function rowValues(ln, cols, labels) {
 function descWords(ln, skipAmts, dateCols) {
   const drop = new Set();
   const d = ln.lead;
-  if (d) { for (let k = 0; k < d.wi + d.len; k++) drop.add(k); if (ln.date2) for (let k = 0; k < ln.date2.len; k++) drop.add(ln.date2.wi + k); }
+  if (d) { for (let k = d.mid ? d.wi : 0; k < d.wi + d.len; k++) drop.add(k); if (ln.date2) for (let k = 0; k < ln.date2.len; k++) drop.add(ln.date2.wi + k); }
   for (const dt of ln.dates) if (dt !== d && dt !== ln.date2 && dateCols.has(Math.round(dt.x0 / 8))) for (let k = 0; k < dt.len; k++) drop.add(dt.wi + k);
   for (const a of skipAmts) {
     ln.used.forEach((u, k) => { if (u >= 2 && ln.words[k].x0 >= a.x0 - 0.01 && ln.words[k].x1 <= (a.x1m || a.x1) + 0.01) drop.add(k); });
@@ -435,6 +516,31 @@ function extractItems(lines, table, ctx) {
   });
   const amountLast = p2 >= 2 && p2 >= 0.12 * (p1 + p2);
 
+  // Does a description start on the line ABOVE its row? Where cells are set against the bottom of the row (or centred),
+  // the first line of a wrapped description stands above the date and the amounts. Spacing alone says so: such a line
+  // sits clearly nearer to the dated row beneath it than to whatever is above it. It has to hold for most rows of the
+  // statement, because a sub-heading before the first row of a table looks the same once.
+  const caps = new Map(), capLine = new Set();
+  if (!amountLast) {
+    let dated = 0;
+    lines.forEach((ln, i) => {
+      if (ln.kind !== 'text' || !ln.lead || ln.blocks.length || !rowValues(ln, cols).any) return;
+      dated++;
+      const own = []; let low = ln, top = false;
+      for (let j = i - 1; j >= 0 && own.length < 3 && !top; j--) {
+        const u = lines[j];
+        if (u.page !== ln.page || u.kind !== 'text' || u.lead || u.amts.length || u.dates.length) break;
+        const g2 = low.y - u.y, up = lines[j - 1], g1 = up && up.page === u.page ? u.y - up.y : Infinity;
+        if (g2 > 1.9 * Math.max(u.h, low.h)) break;
+        own.unshift(u); low = u;
+        top = g2 <= 0.7 * g1;      // the block starts here: the line above is clearly farther away
+      }
+      if (top) caps.set(i, own);
+    });
+    if (caps.size >= 3 && caps.size >= 0.5 * dated) for (const own of caps.values()) for (const u of own) capLine.add(u.idx);
+    else caps.clear();
+  }
+
   // Dated lines above the first real table header that carry no words are summary-box values, not transactions.
   const firstHeader = lines.find((l) => l.kind === 'header' && l.hasRows);
   const items = [];
@@ -479,11 +585,12 @@ function extractItems(lines, table, ctx) {
   };
   for (const ln of lines) {
     if (ln.kind === 'header' || ln.kind === 'section') { sinceHead = 0; headIdx = ln.idx; }
+    if (ln.kind === 'header') items.push({ type: 'mark', page: ln.page, y: ln.y });
     if (ln.kind === 'header' && ln.scope) { labels = ln.scope.labels; refs = ln.scope.refs; }
     else if (ln.kind === 'section') { labels = table.labels; if (!['credit', 'debit', 'neutral'].includes(ln.section)) refs = [];   // sub-headings inside one table keep its reference column
       heading = ln.ntext.replace(/[-–—(]*\s*(continued|cont'?d)\)?/g, '').trim(); }
     if (ln.kind === 'bal') {
-      if (!ln.secHard) for (const b of ln.bals) items.push({ type: 'anchor', kind: b.type, bal: b.cents, page: ln.page, y: ln.y, date: ln.lead || null });
+      if (!ln.secHard) for (const b of ln.bals) items.push({ type: 'anchor', kind: b.type, bal: b.cents, mk: b.mk, cf: b.cf, page: ln.page, y: ln.y, date: ln.lead || null });
       cur = null; pend = null; if (ln.lead) lastDate = ln.lead; lastLine = ln; continue;
     }
     if (ln.kind !== 'text') { cur = null; pend = null; lastLine = ln; continue; }
@@ -507,7 +614,7 @@ function extractItems(lines, table, ctx) {
     if (ln.lead) sinceHead++;
     if (ln.lead) {
       lastDate = ln.lead; dateHeading = heading; dateSec = ln.sec; apart = ln.stray || ln.sec === 'skip' || ln.sec === 'pending' ? { stray: true } : {};
-      const words = descWords(ln, vals.usedAmts, dateCols);
+      const words = [...(caps.get(ln.idx) || []).flatMap((u) => descWords(u, [], dateCols)), ...descWords(ln, vals.usedAmts, dateCols)];
       if (vals.any) {
         const hasText = words.some((w) => /[A-Za-zÀ-ÿ]/.test(w.str));
         if (!hasText && (ln.sec === 'skip' || (firstHeader && ln.idx < firstHeader.idx))) { cur = null; pend = null; lastLine = ln; continue; }
@@ -516,7 +623,7 @@ function extractItems(lines, table, ctx) {
           cur = null; pend = null; lastLine = ln; continue;
         }
         const t = push(ln, ln.lead, vals, words, apart);
-        if (ln.sec === 'checks') { const m = /^(\d{2,9})\*?$/.exec(t.ref || (ln.lead.wi === 1 ? ln.words[0].str : (words[0] || {}).str || '')); if (m) { t.checkNo = m[1]; if (!/[A-Za-z]/.test(t.parts.join(''))) { t.parts = [`Check ${m[1]}`]; t.grid = true; } } }
+        if (ln.sec === 'checks') { const m = /^(\d{2,9})\*?$/.exec(t.ref || (ln.lead.wi === 1 && !ln.lead.mid ? ln.words[0].str : (words[0] || {}).str || '')); if (m) { t.checkNo = m[1]; if (!/[A-Za-z]/.test(t.parts.join(''))) { t.parts = [`Check ${m[1]}`]; t.grid = true; } } }
         pend = null;
       } else if (amountLast && words.length) {
         pend = { ln, date: ln.lead, words: [...words], first: ln, last: ln, n: 1, extra: apart }; cur = null;
@@ -542,13 +649,21 @@ function extractItems(lines, table, ctx) {
         const first = sinceHead === 0 && !pend;
         const doubt = first ? { stray: true } : {};
         if (first && isSubtotal(ln, vals)) { /* not a transaction */ }
-        else if (own || !zero) { const t = push(ln, own ? lastDate : null, vals, words, own ? { inherited: true, ...apart, ...doubt } : { undated: true, ...doubt }); t.lastLn = ln; }
+        else if (own || !zero) {
+          const t = push(ln, own ? lastDate : null, vals, words, own ? { inherited: true, ...apart, ...doubt } : { undated: true, ...doubt }); t.lastLn = ln;
+          // A line with money and no date under a dated row is usually another transaction of that day, and sometimes a
+          // detail of the row above (the amount in the currency it was spent in). The balances decide which.
+          if (own && !t.stray) { t.maybe = true; t.grp = `m${ln.idx}`; }
+        }
       }
       pend = null; lastLine = ln; continue;
     }
     if (!vals.txn && vals.balance && pend == null && cur && near(cur.lastLn, ln) && !cur.vals.balance && ln.words.length - ln.amts.length <= 1) {
       cur.vals = { ...cur.vals, balance: vals.balance }; lastLine = ln; continue; // balance printed on its own line
     }
+    // "*** FINANCE CHARGE ***", "------ END ------": a line ruled off with asterisks or dashes belongs to no row
+    if (RULED.test(ln.text.trim())) { cur = null; pend = null; lastLine = ln; continue; }
+    if (capLine.has(ln.idx)) { cur = null; lastLine = ln; continue; }   // the first line of the row beneath (see caps)
     // text-only line: continuation or the start of an amount-last block
     const words = descWords(ln, [], dateCols);
     if (!words.length) { lastLine = ln; continue; }
@@ -615,7 +730,7 @@ function extractPeriod(lines, order) {
       const a = ln.dates[0], y = a.m > ln.dates[1].m ? ln.dates[1].y - 1 : ln.dates[1].y;
       if (validYMD(y, a.m, a.d)) { period = { periodStart: iso(y, a.m, a.d), periodEnd: fd[0] }; return; }
     }
-    if (fd.length >= 2 && fd[0] < fd[1] && isoToDays(fd[1]) - isoToDays(fd[0]) <= 400 && (ln.kind !== 'text' || !ln.lead || /\b(through|thru|to|period|bis|au|al|a|from)\b|[-–—]/i.test(ln.text))) {
+    if (fd.length >= 2 && fd[0] < fd[1] && isoToDays(fd[1]) - isoToDays(fd[0]) <= 400 && (ln.kind !== 'text' || !ln.lead || /\b(through|thru|to|until|till|period|bis|au|al|a|from)\b|[-–—]/i.test(ln.text))) {
       if (!ln.lead || ln.amts.length === 0 || /period|through|statement|from/i.test(ln.text)) period = { periodStart: fd[0], periodEnd: fd[1] };
     }
   });
@@ -659,8 +774,10 @@ export function parseStatement(pages, opts = {}) {
   ctx.spaceGroup = detectSpaceGroup(lines, style);
   ctx.dMonYear2 = detectDMonYear2(lines, ctx);
   for (const ln of lines) annotate(ln, ctx);
-  // Where do dates and descriptions start? Section headings sit left of the description column.
-  const dx = lines.filter((l) => l.lead && l.words[l.lead.wi + l.lead.len]).map((l) => l.words[(l.date2 || l.lead).wi + (l.date2 || l.lead).len]).filter(Boolean).map((w) => w.x0).sort((a, b) => a - b);
+  midDateColumn(lines);
+  // Where do dates and descriptions start? Section headings sit left of the description column. Where the date comes
+  // after the amounts the description is the first column, headings start level with it, and the rule says nothing.
+  const dx = lines.filter((l) => l.lead && !l.lead.mid && l.words[l.lead.wi + l.lead.len]).map((l) => l.words[(l.date2 || l.lead).wi + (l.date2 || l.lead).len]).filter(Boolean).map((w) => w.x0).sort((a, b) => a - b);
   const geo = { descX: dx.length >= 3 ? dx[Math.floor(dx.length / 2)] : null };
   for (const ln of lines) classify(ln, geo);
   summaryAcross(lines);
@@ -676,27 +793,112 @@ export function parseStatement(pages, opts = {}) {
   const unresolvedDates = resolveDates(items, meta, order);
   if (opts.debug) opts.debug({ lines, table, items, meta });   // for tools/convert.mjs --debug
 
-  // Segments: one per account found in the PDF.
-  const segment = (list) => {
-  const segs = []; let seg = null;
-  const newSeg = () => { seg = { seq: [], txns: [], open: null, close: null, closeSummary: null }; segs.push(seg); };
-  newSeg();
-  const lastTxn = list.map((x) => x.type).lastIndexOf('txn');
-  list.forEach((it, ii) => {
-    if (it.type === 'anchor') {
-      if (it.kind === 'open') {
-        if (seg.txns.length && seg.open === null && ii > lastTxn) { seg.open = it.bal; seg.seq.unshift({ anchor: true, bal: it.bal }); return; }
-        if (seg.txns.length && it.bal !== seg.open) newSeg();
-        if (seg.open === null) { seg.open = it.bal; seg.seq.push({ anchor: true, bal: it.bal }); }
-      } else if (it.kind === 'close') {
-        if (!seg.txns.length) seg.closeSummary = it.bal; else { seg.close = it.bal; seg.seq.push({ anchor: true, bal: it.bal, end: true }); }
-      } else {
-        if (!seg.txns.length && seg.open === null) seg.open = it.bal;
-        seg.seq.push({ anchor: true, bal: it.bal });
+  // Segments: one per account found in the PDF. The transactions come in runs; the balance lines that stand between
+  // two runs say whether the second run carries the same account on or opens another one.
+  const segment = (list0, k) => {
+    // "176.09CR" as the balance of a card is money the bank owes: less than nothing owed
+    const list = k !== 'card' ? list0 : list0.map((it) => (it.type === 'anchor' && (it.mk === 'CR' || it.mk === 'DR') ? { ...it, bal: (it.mk === 'CR' ? -1 : 1) * Math.abs(it.bal) } : it));
+    const runs = [], gaps = [[]];
+    for (const it of list) {
+      if (it.type === 'txn') { if (gaps.length > runs.length) runs.push([]); runs[runs.length - 1].push(it); }
+      else { if (gaps.length === runs.length) gaps.push([]); gaps[gaps.length - 1].push(it); }
+    }
+    if (gaps.length === runs.length) gaps.push([]);
+    // Several accounts summed up before any of their rows (one line of "Previous balance ... Statement balance" each)
+    // and nothing among the rows to say where one account stops: the split is the one at which every account adds up
+    // as printed, with no sign changed.
+    const A0 = gaps[0].filter((x) => x.type === 'anchor'), pairs = [];
+    for (let i = 0; i + 1 < A0.length; i += 2) if (A0[i].kind === 'open' && A0[i + 1].kind === 'close') pairs.push([A0[i].bal, A0[i + 1].bal]);
+    const T = runs.flat(), np = pairs.length;
+    const echo = (x) => x.type !== 'anchor' || pairs.some(([o, c]) => (x.kind === 'open' ? o : c) === x.bal);
+    if ((np === 2 || np === 3) && np * 2 === A0.length && T.length >= np && T.length <= 600 && gaps.slice(1).every((g) => g.every(echo))
+      && !table.cols.some((c) => c.guess && (c.label === 'debit' || c.label === 'credit'))) {
+      const f = k === 'card' ? -1 : 1, P = [0];
+      for (const t of T) { const h = hint(t, k, false); P.push(P[P.length - 1] + h.sign * h.abs); }
+      const fits = (i, a, b) => f * pairs[i][0] + P[b] - P[a] === f * pairs[i][1];
+      let cuts = null;
+      const n = T.length;
+      if (np === 2) { for (let c = 1; c < n && !cuts; c++) if (fits(0, 0, c) && fits(1, c, n)) cuts = [0, c, n]; }
+      else for (let c = 1; c < n - 1 && !cuts; c++) if (fits(0, 0, c)) for (let d = c + 1; d < n && !cuts; d++) if (fits(1, c, d) && fits(2, d, n)) cuts = [0, c, d, n];
+      if (cuts) return pairs.map(([o, c], i) => { const part = T.slice(cuts[i], cuts[i + 1]); return { seq: [{ anchor: true, bal: o }, ...part, { anchor: true, bal: c, end: true }], txns: part, open: o, close: c, closeSummary: null }; });
+    }
+    const segs = []; let seg = null;
+    const newSeg = () => { seg = { seq: [], txns: [], open: null, close: null, closeSummary: null }; segs.push(seg); };
+    newSeg();
+    const absOf = (t) => { const v = t.vals.amount || t.vals.debit || t.vals.credit; return v ? v.cents : null; };
+    const balOf = (t) => (t && t.vals.balance ? signedBal(t.vals.balance) : null);
+    // balance lines standing before the rows of an account
+    const head = (as) => {
+      for (const it of as) {
+        if (it.kind === 'close') seg.closeSummary = it.bal;
+        else if (it.kind === 'open') { if (seg.open === null) { seg.open = it.bal; seg.seq.push({ anchor: true, bal: it.bal }); } }
+        else { if (seg.open === null) seg.open = it.bal; seg.seq.push({ anchor: true, bal: it.bal }); }
       }
-    } else { seg.seq.push(it); seg.txns.push(it); }
-  });
-  return segs.filter((s) => s.txns.length);
+    };
+    // An account that did not move ("brought forward 5.00, closing 5.00") followed by another opening balance: the
+    // lines of the first account say nothing about the rows that follow.
+    const live = (as) => {
+      let from = 0, o = null, shut = false;
+      as.forEach((it, i) => {
+        if (it.kind === 'close' || it.cf) { if (o !== null && it.bal === o) shut = true; return; }
+        if (o === null) o = it.bal;
+        else if (shut && it.bal !== o) { from = i; o = it.bal; shut = false; }
+      });
+      return as.slice(from);
+    };
+    const later = (gi, bal) => gaps.slice(gi + 1).some((g) => g.some((x) => x.type === 'anchor' && x.kind === 'close' && x.bal === bal));
+    gaps.forEach((gap, gi) => {
+      const A = gap.filter((x) => x.type === 'anchor');
+      const before = runs[gi - 1], after = runs[gi];
+      if (!before) { head(live(A)); if (after) for (const t of after) { seg.seq.push(t); seg.txns.push(t); } return; }
+      const lastBal = balOf(before[before.length - 1]);
+      let cut = -1;
+      if (after) {
+        // (a) a new opening balance
+        const j = A.findIndex((x) => x.kind === 'open' && x.bal !== seg.open && x.bal !== lastBal);
+        if (j >= 0) {
+          // "closing X" printed right above "opening Y" heads the next account where this one had its own closing
+          // balance at the top or has just stated one
+          cut = j > 0 && A[j - 1].kind === 'close' && (seg.closeSummary !== null || seg.close !== null || A.slice(0, j - 1).some((x) => x.kind === 'close')) ? j - 1 : j;
+        } else {
+          // (b) "closing 2,499.83" then "brought forward 2,639.18": the second belongs to another account
+          for (let k = 1; k < A.length && cut < 0; k++) if (A[k].kind === 'forward' && A[k].bal !== A[k - 1].bal && A[k].bal !== lastBal) cut = k;
+          // (c) the account was closed with its last balance, a table starts again, and its first row starts from nothing
+          if (cut < 0 && A.length && lastBal !== null && A[A.length - 1].bal === lastBal && gap.lastIndexOf(A[A.length - 1]) < gap.map((x) => x.type).lastIndexOf('mark')) {
+            const b = balOf(after[0]), amt = absOf(after[0]);
+            if (b !== null && amt !== null && Math.abs(b) === amt && Math.abs(b - lastBal) !== amt) cut = A.length;
+          }
+        }
+      }
+      if (cut < 0 && after) {
+        // the same account goes on: balances carried over a page are checkpoints; a closing balance repeated in a page
+        // heading says where the account ends, not what it stands at here
+        for (const it of A) {
+          if (it.kind === 'close') { seg.close = it.bal; if (!(it.bal === seg.closeSummary || later(gi, it.bal))) seg.seq.push({ anchor: true, bal: it.bal, end: true }); }
+          // (a payment slip at the foot of each page repeats the statement balance beside a date: where the rows carry no
+          // balance of their own to compare it with, that is not a balance reached at this point)
+          else if (it.kind === 'forward' && !(lastBal === null && (it.bal === seg.closeSummary || later(gi, it.bal)))) seg.seq.push({ anchor: true, bal: it.bal });
+        }
+        for (const t of after) { seg.seq.push(t); seg.txns.push(t); }
+        return;
+      }
+      // the lines that end this account
+      let tail = cut < 0 ? A : A.slice(0, cut);
+      if (!after) {
+        // after the last row: stop where the lines turn to an account that has no rows
+        let stop = tail.length;
+        for (let k = 1; k < tail.length; k++) if (tail[k].kind !== 'close' && tail[k].bal !== tail[k - 1].bal && !(tail[k].kind === 'open' && seg.open === null)) { stop = k; break; }
+        tail = tail.slice(0, stop);
+      }
+      tail.forEach((it, k) => {
+        if (it.kind === 'open') { if (seg.open === null && !after) { seg.open = it.bal; seg.seq.unshift({ anchor: true, bal: it.bal }); } return; }
+        if (it.kind === 'close') { seg.close = it.bal; seg.seq.push({ anchor: true, bal: it.bal, end: true }); return; }
+        seg.seq.push({ anchor: true, bal: it.bal });
+        if (k === tail.length - 1 && (cut >= 0 || !after) && seg.close === null && tail.length < A.length + (cut >= 0 ? 1 : 0)) seg.close = it.bal;   // the last balance before another account
+      });
+      if (cut >= 0) { newSeg(); head(live(A.slice(cut))); for (const t of after) { seg.seq.push(t); seg.txns.push(t); } }
+    });
+    return segs.filter((x) => x.txns.length);
   };
   const warnings = [];
   const show = (t) => `\u201c${[t.iso || '', joinDesc(t.parts), (t.abs / 100).toFixed(2)].filter(Boolean).join(' ')}\u201d (page ${t.page + 1})`;
@@ -758,29 +960,36 @@ export function parseStatement(pages, opts = {}) {
   // Doubtful rows (lines that stand apart from every table, rows under "pending" or summary headings) can also split the
   // statement into the wrong accounts or hide its closing balance. So the statement is read both ways, and the reading
   // without them wins only if it is proven in full where the reading with them is not.
-  const doubtful = items.filter((it) => it.type === 'txn' && it.stray);
+  const doubtful = items.filter((it) => it.type === 'txn' && (it.stray || it.maybe));
   // Proven in full: opening + rows = closing, or a running balance that confirms every row (the first row of an export
   // with no opening balance has nothing before it to be checked against).
   const proven = (o) => o.transactions.length > 0 && o.accounts.every((a) => a.status === 'reconciled' || (a.status === 'chain' && a.rowsFailed === 0 && a.rowsVerified >= a.rows - (a.openingDerived ? 1 : 0)));
   const read = (k) => {
-    const o = build(k, segment(items));
+    const o = build(k, segment(items, k));
     if (!doubtful.length || proven(o)) return o;
     // Doubtful rows come in groups (the rows under one heading, one stray line). Try leaving out each combination of
     // groups, fewest rows first, and take the first reading that is proven in full.
-    const groups = [...new Set(doubtful.map((t) => t.grp))];
-    let sets = [groups];
-    if (groups.length <= 6) {
+    // Two sorts of doubt: lines apart from every table (S), and rows with no date of their own (M). A statement can
+    // have dozens of the second sort, all of them real, so they are tried as a whole when there are too many to try
+    // one by one.
+    const groupsOf = (pred) => [...new Set(doubtful.filter(pred).map((t) => t.grp))];
+    const S = groupsOf((t) => t.stray), M = groupsOf((t) => !t.stray);
+    const subsets = (g) => { const all = []; for (let mask = 0; mask < 1 << g.length; mask++) all.push(g.filter((_, i) => mask & (1 << i))); return all; };
+    let sets;
+    if (S.length + M.length <= 6) sets = subsets([...S, ...M]);
+    else {
       sets = [];
-      for (let mask = 1; mask < 1 << groups.length; mask++) sets.push(groups.filter((_, i) => mask & (1 << i)));
-      const size = (gs) => doubtful.filter((t) => gs.includes(t.grp)).length;
-      sets.sort((a, b) => size(a) - size(b));
+      for (const a of S.length <= 6 ? subsets(S) : [[], S]) { sets.push(a); if (M.length) sets.push([...a, ...M]); }
+      if (M.length <= 6) sets.push(...subsets(M));
     }
+    const size = (gs) => doubtful.filter((t) => gs.includes(t.grp)).length;
+    sets = sets.filter((gs) => gs.length).sort((a, b) => size(a) - size(b));
     for (const gs of sets) {
       const gone = doubtful.filter((t) => gs.includes(t.grp));
-      const bare = build(k, segment(items.filter((it) => !gone.includes(it))));
+      const bare = build(k, segment(items.filter((it) => !gone.includes(it)), k));
       if (proven(bare)) { bare.notes.push({ code: 'left-out', rows: gone }); return bare; }
     }
-    return build(k, segment(items));          // solving rewrites the rows: put this reading back
+    return build(k, segment(items, k));          // solving rewrites the rows: put this reading back
   };
   let out = read(kind), tilt = lean(out.transactions);
   if (opts.kind !== 'bank' && opts.kind !== 'card' && tilt.against >= 4 && tilt.against >= 3 * tilt.agree) {
