@@ -30,16 +30,30 @@ Notes: answer every comment for the first few hours. Expect "why not just ask Ch
 
 ## The 45-second demo
 
-Screen recording, no voice needed, captions only.
+It is recorded: `marketing/assets/demo.mp4` (45 seconds, 1280×720, captions, no sound). `npm run demo` records it
+again from the built site, so it stays true to the page after every change.
 
-1. (0–5s) Caption: "Converters hand you a tidy file. Is it complete?" Show a PDF statement.
-2. (5–15s) Drop it on the page. The green stamp lands: "Reconciled to the penny". Hold on the equation.
-3. (15–25s) Caption: "Here is what a missing row looks like." Delete one row. The stamp turns red and shows the difference.
-4. (25–33s) Add the row back, or undo. Green again.
-5. (33–40s) Click QuickBooks (QBO). Show the file importing. ⚠ Only if you have tested the import.
-6. (40–45s) Caption: "Runs in your browser. Nothing is uploaded." Show Wi-Fi off, convert again.
+| File | What it is | Where it goes |
+|---|---|---|
+| `demo.mp4` | the whole film | Product Hunt, LinkedIn, X, the landing page |
+| `demo-short.gif` | 20 seconds: the drop, the proof, the missing row | Reddit and forum posts, the README, email |
+| `stamp-reconciled.png`, `stamp-missing-row.png` | the two stamps, sharp | any post that takes one picture |
 
-Cut it to 20 seconds (steps 2 and 3) for short-form video.
+What the film shows, in order:
+
+1. A bank statement PDF. Caption: "Converters hand you a tidy file. But is it complete?"
+2. The PDF is dropped on the page. The green stamp lands: "Reconciled to the penny". Hold on the equation.
+3. "Here is what a missing row looks like." One row is deleted. The stamp turns red and names the difference, which is
+   the amount of the row that went.
+4. The network is switched off and the same statement is dropped again. It converts and reconciles.
+
+Say this when you post it, because someone will ask:
+
+- The page in the film is the real page and the conversion is real. The captions, the pointer ring and the last card
+  are drawn on top. The "Network: off" badge prints what the browser reports.
+- The statement is a generated sample ("Northwind Bank"), not a real bank's. Do not caption it as any real bank.
+- The film does not show a file going into QuickBooks, because that import has not been tested. Add that scene only
+  after you have done the import yourself.
 
 ## Product Hunt
 

@@ -61,7 +61,7 @@ What would change that: a channel with far higher value per customer. The realis
 **Week 2: launch where builders are.**
 - Show HN (text in `launch-posts.md`). Post Tuesday to Thursday, morning US Eastern. Stay in the thread for the day.
 - Product Hunt, Indie Hackers, and the directories listed in `outreach.md`.
-- Record the 45-second demo (script in `launch-posts.md`). It is the single most reusable asset.
+- The 45-second demo is recorded (`marketing/assets/demo.mp4`, a 20-second GIF and two screenshots; `npm run demo` records it again). It is the single most reusable asset: put it in every post.
 
 **Week 3: go where the buyers are.**
 - Thirty personal emails to bookkeeping practices (templates in `outreach.md`). Offer a free Practice licence for a 15-minute call after they try it. The goal is conversations, not sales.

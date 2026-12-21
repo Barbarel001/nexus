@@ -4,6 +4,10 @@ A bank statement converter that runs entirely in the browser. Drop a PDF stateme
 
 What makes it different from the many other converters: it **proves the result**. Every transaction is checked against the running balance printed on the statement, and opening balance + money in − money out must equal the closing balance. A dropped or misread row shows up as a red stamp before the data reaches anyone's books.
 
+![A statement is dropped on the page and reconciles to the penny; one row is deleted and the stamp turns red with the exact difference](marketing/assets/demo-short.gif)
+
+The picture above is the real page converting a generated sample statement, recorded by `npm run demo` (the full 45-second film is `marketing/assets/demo.mp4`).
+
 This folder is self-contained. It shares nothing with the Nexus Python app in the rest of the repository.
 
 ## Status: what is proven and what is not
