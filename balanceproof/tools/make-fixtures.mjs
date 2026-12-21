@@ -553,6 +553,49 @@ const gens = {
     d.t('Cash Advances', 40); d.t('29.99% P', 190); d.t('$0.00', 430, { right: true }); d.t('$0.00', 560, { right: true }); d.nl();
     await d.save('card_horizontal', truthOf(tx, { opening: prev, closing: owed, status: 'reconciled', kind: 'card' }));
   },
+  // 20. Sectioned statement where the AMOUNT comes before the description, each section opens with a
+  //     sentence that carries its total ("There were 12 deposits totaling $3,250.00."), the summary runs
+  //     across the page, amounts are all printed positive, and the PDF carries marker lines in tiny type
+  //     in the margin ("*start*deposits"), as some banks' files do.
+  async us_amount_first() {
+    const open = 452319, all = makeTxns(2001, 46, '2026-01-02', 29, open, 0.2);
+    const dep = all.filter((t) => t.amount > 0), card = all.filter((t) => t.amount < 0).filter((_, i) => i % 2 === 0), other = all.filter((t) => t.amount < 0).filter((_, i) => i % 2 === 1);
+    const sum = (a) => a.reduce((n, t) => n + t.amount, 0), close = open + sum(all);
+    const d = await Doc.make('Helvetica', 8.5);
+    d.onPage = (dd) => { dd.t('Everyday Checking Statement', 40, { y: 34, size: 8 }); dd.t(`Page ${dd.pages} of 4`, 572, { y: 34, right: true, size: 8 }); dd.y = 60; };
+    d.onPage(d);
+    const mark = (text) => d.t(text, text.startsWith('*end') ? 180 : 4, { size: text.startsWith('*end') ? 6 : 1 });   // marker lines: real text in the file, not meant to be seen
+    d.t('Ridgeline Bank', 40, { bold: true, size: 14 }); d.nl(1.6);
+    d.t('For the period 01/01/2026 to 01/31/2026', 40); d.t('Primary account number: 12-3456-7890', 330); d.nl(2);
+    mark('*start*summary');
+    d.t('Balance Summary', 40, { bold: true, size: 11 }); d.nl(1.5);
+    const cells = [['Beginning balance', US(open), 40], ['Deposits and other additions', US(sum(dep)), 150], ['Checks and other deductions', US(-sum(card) - sum(other)), 310], ['Ending balance', US(close), 470]];
+    for (const [label, , x] of cells) d.t(label, x, { bold: true, size: 7.5 });
+    d.nl(1.3);
+    for (const [label, value, x] of cells) d.t(value, x + d.bold.widthOfTextAtSize(label, 7.5), { right: true });
+    d.nl(1.3); mark('*end*summary'); d.nl(1.4);
+    d.t('Activity Detail', 40, { bold: true, size: 12 }); d.nl(1.6);
+    const cols = [{ x: 40, hdr: 'Date posted', val: (t) => D.mmdd(t.date) }, { xr: 160, hdr: 'Amount', val: (t) => US(t.amount) }, { x: 180, hdr: 'Transaction description', val: (t) => t.lines[0] }];
+    const section = (title, rows, noun) => {
+      if (!d.room(7)) d.newPage();
+      mark(`*start*${title.toLowerCase()}`);
+      d.t(title, 40, { bold: true, size: 10 }); d.nl(1.4);
+      d.t(`There were ${rows.length} ${noun} totaling $${US(sum(rows))}.`, 40); d.nl(1.4);
+      table(d, cols, rows, { descX: 180 });
+      mark(`*end*${title.toLowerCase()}`); d.nl(1.4);
+    };
+    section('Deposits and Other Additions', dep, 'Deposits and Other Additions');
+    section('Banking/Debit Card Withdrawals and Purchases', card, 'Banking Machine/Debit Card deductions');
+    section('Online and Electronic Banking Deductions', other, 'Online or Electronic Banking Deductions');
+    if (!d.room(9)) d.newPage();
+    mark('*start*daily balance detail');
+    d.t('Daily Balance Detail', 40, { bold: true, size: 10 }); d.nl(1.4);
+    for (let k = 0; k < 3; k++) { d.t('Date', 40 + k * 170, { bold: true }); d.t('Balance', 150 + k * 170, { right: true, bold: true }); }
+    d.nl(1.3);
+    for (let i = 0; i < 11; i++) { const k = i % 3; d.t(D.mmdd(addDays('2026-01-01', i * 3)), 40 + k * 170); d.t(US(open + i * 11391), 150 + k * 170, { right: true }); if (k === 2 || i === 10) d.nl(); }
+    mark('*end*daily balance detail');
+    await d.save('us_amount_first', truthOf(all, { opening: open, closing: close, status: 'reconciled' }));
+  },
 };
 
 const only = process.argv[3];

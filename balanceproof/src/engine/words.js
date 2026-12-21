@@ -88,10 +88,12 @@ export function buildLines(pages) {
 
 // Some PDFs print bold text by drawing it twice, a fraction of a point apart. Left alone, every bold amount would be
 // read twice. The same string at the same spot is one piece of text.
+// Some banks' files also carry marker text that is not meant to be seen ("*start*deposits and additions"); it can sit on
+// the same line as a real heading, so it is dropped here, piece by piece, and not as a whole line later.
 function dedupe(items) {
   const seen = new Map(), out = [];
   for (const it of items) {
-    if (typeof it.str !== 'string' || !it.str.trim()) continue;
+    if (typeof it.str !== 'string' || !it.str.trim() || /^\s*\*(start|end)\*/i.test(it.str)) continue;
     const spots = seen.get(it.str);
     if (spots && spots.some((p) => Math.abs(p.x - it.x) <= 1 && Math.abs(p.y - it.y) <= 1)) continue;
     if (spots) spots.push(it); else seen.set(it.str, [it]);
