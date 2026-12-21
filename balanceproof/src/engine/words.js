@@ -58,7 +58,7 @@ export function buildLines(pages) {
   const lines = [];
   pages.forEach((pg, pi) => {
     const words = [];
-    for (const it of pg.items) for (const w of itemToWords(it, pi)) words.push(w);
+    for (const it of dedupe(pg.items)) for (const w of itemToWords(it, pi)) words.push(w);
     words.sort((a, b) => a.y - b.y || a.x0 - b.x0);
     let cur = null;
     const pageLines = [];
@@ -84,6 +84,20 @@ export function buildLines(pages) {
   });
   lines.forEach((ln, i) => { ln.idx = i; });
   return lines;
+}
+
+// Some PDFs print bold text by drawing it twice, a fraction of a point apart. Left alone, every bold amount would be
+// read twice. The same string at the same spot is one piece of text.
+function dedupe(items) {
+  const seen = new Map(), out = [];
+  for (const it of items) {
+    if (typeof it.str !== 'string' || !it.str.trim()) continue;
+    const spots = seen.get(it.str);
+    if (spots && spots.some((p) => Math.abs(p.x - it.x) <= 1 && Math.abs(p.y - it.y) <= 1)) continue;
+    if (spots) spots.push(it); else seen.set(it.str, [it]);
+    out.push(it);
+  }
+  return out;
 }
 
 // Some PDFs emit one glyph run per character or split "1,234" + ".56".

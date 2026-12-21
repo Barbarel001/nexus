@@ -9,6 +9,7 @@ import { parseStatement } from '../src/engine/statement.js';
 import { recheck } from '../src/engine/reconcile.js';
 import { compare } from '../tools/convert.mjs';
 import { layoutReport } from '../src/engine/scramble.js';
+import { itemToWords } from '../src/engine/words.js';
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures');
 const names = fs.readdirSync(dir).filter((f) => f.endsWith('.pdf')).map((f) => f.slice(0, -4));
@@ -55,6 +56,30 @@ test('a password-protected PDF needs its password, then converts', async () => {
   const res = parseStatement(await loadPages(file, 'demo-1234'));
   assert.equal(res.transactions.length, 60);
   assert.equal(res.reconciliation.status, 'reconciled');
+});
+
+// ---- the ways real PDFs deliver the same text differently
+const sameResult = (a, b, why) => {
+  assert.deepEqual(a.transactions.map((t) => [t.date, t.amount, t.description]), b.transactions.map((t) => [t.date, t.amount, t.description]), why);
+  assert.equal(a.reconciliation.status, b.reconciliation.status, why);
+};
+test('text drawn twice to look bold is read once', async () => {
+  for (const name of ['us_3col', 'card_horizontal', 'in_newest_summary']) {
+    const pages = await loadPages(path.join(dir, `${name}.pdf`));
+    const doubled = pages.map((p) => ({ ...p, items: p.items.flatMap((it) => [it, { ...it, x: it.x + 0.3, y: it.y + 0.2 }]) }));
+    sameResult(parseStatement(doubled), parseStatement(pages), `${name}: double-printed text`);
+  }
+});
+test('text delivered one character at a time is put back together', async () => {
+  for (const name of ['us_signed', 'de_comma', 'card_sections', 'mono_line']) {
+    const pages = await loadPages(path.join(dir, `${name}.pdf`));
+    const split = pages.map((p) => ({ ...p, items: p.items.flatMap((it) => itemToWords(it, 0).flatMap((w) => {
+      const chars = [...w.str], cw = (w.x1 - w.x0) / chars.length;   // each glyph is its own piece of text, touching the next
+      return chars.map((ch, i) => ({ str: ch, x: w.x0 + i * cw, y: w.y, w: cw, h: w.h }));
+    })) }));
+    assert.ok(split[0].items.length > 3 * pages[0].items.length, 'the text really was split up');
+    sameResult(parseStatement(split), parseStatement(pages), `${name}: per-character text`);
+  }
 });
 
 // ---- the scrambled copy used for bug reports
