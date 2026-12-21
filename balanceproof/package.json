@@ -1,0 +1,20 @@
+{
+  "name": "balanceproof",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private, in-browser bank statement converter: PDF to CSV, Excel, QBO, OFX, QIF with to-the-penny reconciliation.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "fixtures": "node tools/make-fixtures.mjs",
+    "test": "node tools/make-fixtures.mjs && node --test test/*.test.mjs",
+    "build": "node tools/build.mjs",
+    "serve": "node tools/serve.mjs",
+    "license:keygen": "node tools/license.mjs keygen",
+    "license:issue": "node tools/license.mjs issue"
+  },
+  "devDependencies": {
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438"
+  }
+}
