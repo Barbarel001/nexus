@@ -19,3 +19,13 @@ updates:
     labels: ["ci"]
     commit-message:
       prefix: "ci"
+
+  # BalanceProof (balanceproof/): pdf.js abre archivos PDF de terceros, conviene tenerlo al día.
+  - package-ecosystem: "npm"
+    directory: "/balanceproof"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 3
+    labels: ["dependencias"]
+    commit-message:
+      prefix: "deps"

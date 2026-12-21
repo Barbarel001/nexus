@@ -1,0 +1,28 @@
+{
+  "brand": "BalanceProof",
+  "siteUrl": "https://barbarel001.github.io/nexus/",
+  "supportEmail": "",
+  "legal": {
+    "owner": "",
+    "refundDays": 14
+  },
+  "price": {
+    "pro": "$49",
+    "proNote": "one payment, one person",
+    "practice": "$129",
+    "practiceNote": "one payment, up to 5 people in one firm",
+    "terms": "One payment. No subscription."
+  },
+  "checkout": {
+    "provider": "polar",
+    "proUrl": "",
+    "practiceUrl": "",
+    "polarOrganizationId": "",
+    "gumroadProductId": "",
+    "polarSandbox": false
+  },
+  "free": {
+    "statementsPerDay": 3
+  },
+  "customDomain": ""
+}
