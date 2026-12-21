@@ -9,11 +9,13 @@
     "fixtures": "node tools/make-fixtures.mjs",
     "test": "node tools/make-fixtures.mjs && node --test test/*.test.mjs",
     "build": "node tools/build.mjs",
+    "build:preview": "node tools/build.mjs --artifact",
     "serve": "node tools/serve.mjs",
-    "license:keygen": "node tools/license.mjs keygen",
-    "license:issue": "node tools/license.mjs issue"
+    "check": "node tools/browser-check.mjs"
   },
   "devDependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438"
   }
