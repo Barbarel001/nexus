@@ -1,6 +1,8 @@
 // landings.mjs — pages for banks, export formats, audiences and guides.
 // Bank pages describe compatibility by country-level layout facts. They never claim a
-// bank-specific test that was not run.
+// bank-specific test that was not run, and each one says that no real statement from that bank has been tested.
+// A bank whose layout is known not to work gets no page: TD Canada Trust prints the date after the amounts,
+// and the parser needs the date to come first.
 import { entry, tool, faq, faqLd, esc } from './layout.mjs';
 
 const COUNTRY = {
@@ -15,7 +17,7 @@ const COUNTRY = {
 export const BANKS = [
   ['Chase', 'chase', 'US'], ['Bank of America', 'bank-of-america', 'US'], ['Wells Fargo', 'wells-fargo', 'US'], ['Citibank', 'citibank', 'US'], ['Capital One', 'capital-one', 'US'], ['U.S. Bank', 'us-bank', 'US'], ['PNC', 'pnc', 'US'], ['TD Bank', 'td-bank', 'US'], ['Truist', 'truist', 'US'], ['American Express', 'american-express', 'US', 'card'], ['Discover', 'discover', 'US', 'card'], ['Navy Federal Credit Union', 'navy-federal', 'US'], ['USAA', 'usaa', 'US'], ['Charles Schwab', 'charles-schwab', 'US'], ['Ally Bank', 'ally', 'US'], ['Regions Bank', 'regions', 'US'], ['Fifth Third Bank', 'fifth-third', 'US'], ['Citizens Bank', 'citizens', 'US'], ['KeyBank', 'keybank', 'US'], ['Huntington', 'huntington', 'US'],
   ['Barclays', 'barclays', 'UK'], ['HSBC', 'hsbc', 'UK'], ['Lloyds Bank', 'lloyds', 'UK'], ['NatWest', 'natwest', 'UK'], ['Santander', 'santander', 'UK'], ['Nationwide', 'nationwide', 'UK'], ['Halifax', 'halifax', 'UK'], ['TSB', 'tsb', 'UK'], ['Monzo', 'monzo', 'UK'], ['Starling Bank', 'starling', 'UK'],
-  ['RBC Royal Bank', 'rbc', 'CA'], ['TD Canada Trust', 'td-canada-trust', 'CA'], ['Scotiabank', 'scotiabank', 'CA'], ['BMO', 'bmo', 'CA'], ['CIBC', 'cibc', 'CA'],
+  ['RBC Royal Bank', 'rbc', 'CA'], ['Scotiabank', 'scotiabank', 'CA'], ['BMO', 'bmo', 'CA'], ['CIBC', 'cibc', 'CA'],
   ['Commonwealth Bank', 'commonwealth-bank', 'AU'], ['Westpac', 'westpac', 'AU'], ['ANZ', 'anz', 'AU'], ['NAB', 'nab', 'AU'],
   ['HDFC Bank', 'hdfc-bank', 'IN'], ['ICICI Bank', 'icici-bank', 'IN'], ['State Bank of India', 'sbi', 'IN'], ['Axis Bank', 'axis-bank', 'IN'], ['Kotak Mahindra Bank', 'kotak', 'IN'],
   ['Wise', 'wise', 'INTL'], ['Revolut', 'revolut', 'INTL'],
@@ -25,7 +27,7 @@ function bankPage(b, cfg) {
   const B = esc(cfg.brand), N = esc(b.name), c = COUNTRY[b.country];
   const card = b.kind === 'card';
   const qs = [
-    [`Does ${B} work with ${N} statements?`, `It works with text-based PDF statements, which is what online banking normally provides when you download a statement. ${B} has not been tested in partnership with ${N}, so let the proof decide. Drop your statement in: if the stamp says Reconciled, every transaction was captured.`],
+    [`Does ${B} work with ${N} statements?`, `${B} reads text-based PDF statements, which is what online banking normally provides when you download a statement. It has not been tested on real ${N} statements, so let the proof decide, free: drop your statement in. If the stamp says Reconciled, every transaction was captured. If it says anything else, that statement did not convert completely and you have paid nothing.`],
     [`How do I get my ${N} statement as a PDF?`, `Sign in to ${N} online or in the app, open the statements or documents section, pick the statement period and download it as a PDF. Download the file instead of printing and scanning it, so it keeps its text.`],
     [`Is it safe to convert a ${N} statement here?`, `Your statement is read by code in your browser and is never uploaded. You can disconnect from the internet after the page loads and the conversion still works.`],
     b.country === 'IN' ? [`My ${N} statement asks for a password. Will that work?`, 'Yes. Type the password when asked. It is used in your browser to open the file and is not sent anywhere.'] : [`Can I import ${N} transactions into QuickBooks or Xero?`, `Yes. Export a QBO file for QuickBooks, or use the Xero CSV layout. Both are part of Pro. Plain CSV is free.`],

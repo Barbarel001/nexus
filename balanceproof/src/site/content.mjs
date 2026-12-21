@@ -24,6 +24,8 @@ export const priceTable = (cfg) => `<div class="tablescroll"><table class="ledge
 
 export function corePages(cfg) {
   const B = esc(cfg.brand);
+  // With the "key" provider the buyer comes back from the checkout with the key in the link, and it is checked on the device.
+  const local = cfg.checkout.provider === 'key';
   const homeFaq = [
     ['Which banks does it work with?', `Any bank whose statement is a text-based PDF with a recognisable transaction table. ${B} does not keep a list of approved banks. It shows you the proof for your own statement: if the stamp says Reconciled, every transaction was captured.`],
     ['Is it really free?', `Yes. The preview, the balance proof and ${cfg.free.statementsPerDay} CSV exports a day cost nothing and need no account. Pro adds Excel, QuickBooks, OFX, Quicken and QIF files, the QuickBooks Online, Xero and YNAB layouts, and combining many statements into one file.`],
@@ -78,7 +80,7 @@ ${entry('Questions', `<h2>Questions people ask first</h2>${faq(homeFaq)}`, 'faq'
     body: `<div class="hero"><h1>Free to use. <em>One payment</em> for the rest.</h1><p class="lede">No subscription and no page counting. The converter runs on your device, so there is no per-page cost to pass on.</p></div>
 ${entry('Plans', priceTable(cfg))}
 ${entry('Licences', `<h2>How a licence works</h2>
-<p>After you pay, your licence key arrives by email. Enter it once on the <a href="{rel}activate/">Activate</a> page in each browser you use. The key is checked with the payment provider. Your statements are never part of that request.</p>
+<p>${local ? `After you pay, the checkout brings you back to the <a href="{rel}activate/">Activate</a> page and Pro unlocks in that browser. The page shows your licence key: save it, then enter it once in each other browser you use. The key is checked on your device and nothing is sent.` : `After you pay, your licence key arrives by email. Enter it once on the <a href="{rel}activate/">Activate</a> page in each browser you use. The key is checked with the payment provider. Your statements are never part of that request.`}</p>
 <p>Pro covers one person. Practice covers up to five people in the same firm.</p>
 <h3>Refunds</h3><p>Ask within ${cfg.legal.refundDays} days of buying and you get your money back.</p>`)}
 ${entry('Why one payment', `<h2>Why there is no subscription</h2>
@@ -111,8 +113,9 @@ ${entry('Reports', `<h2>Reporting a statement that came out wrong</h2>
 ${entry('The host', `<h2>What the web host sees</h2>
 <p>The site is served by ${hosted}. Like any web server, the host records technical logs such as your IP address and the pages requested. Those logs never contain your statements, because your statements are never sent.</p>`)}
 ${entry('Payments', `<h2>Payments and licence keys</h2>
-<p>Payments are handled by the payment provider named at checkout, which acts as the seller of record. It collects your payment details and email address and sends you a licence key. Card details are never seen by ${B}.</p>
-<p>The <a href="{rel}activate/">Activate</a> page is the only page that contacts another service. It sends your licence key to the payment provider to confirm it is valid. It does not handle statements.</p>
+${local ? `<p>Payments are handled by the payment provider named at checkout. It collects your payment details and email address. Card details are never seen by ${B}.</p>
+<p>Your licence key is checked on your own device, on the <a href="{rel}activate/">Activate</a> page. No page on this site contacts another service.</p>` : `<p>Payments are handled by the payment provider named at checkout, which acts as the seller of record. It collects your payment details and email address and sends you a licence key. Card details are never seen by ${B}.</p>
+<p>The <a href="{rel}activate/">Activate</a> page is the only page that contacts another service. It sends your licence key to the payment provider to confirm it is valid. It does not handle statements.</p>`}
 ${cfg.supportEmail ? `<p>Questions: <a href="mailto:${esc(cfg.supportEmail)}">${esc(cfg.supportEmail)}</a></p>` : ''}`)}`,
   };
 
@@ -137,11 +140,11 @@ ${cfg.legal.owner ? `<h2>Who runs this site</h2><p>${esc(cfg.legal.owner)}${cfg.
     path: 'activate/', crumbs: [['Activate a licence']], activate: true,
     title: `Activate your licence | ${cfg.brand}`,
     description: `Enter your ${cfg.brand} licence key to unlock Pro in this browser.`,
-    body: `<div class="hero"><h1>Activate your licence</h1><p class="lede">Paste the licence key from your purchase email. Activation is per browser, so repeat it on each device you use.</p></div>
+    body: `<div class="hero"><h1>Activate your licence</h1><p class="lede">${local ? 'If you have just paid, your key is already filled in and Pro is unlocked. Otherwise paste the key you saved when you bought.' : 'Paste the licence key from your purchase email.'} Activation is per browser, so repeat it on each device you use.</p></div>
 ${entry('Licence', `<form id="bp-activate" class="field"><label for="bp-key">Licence key</label><input id="bp-key" name="key" autocomplete="off" spellcheck="false" required><div><button class="bp-btn primary">Activate</button></div></form>
 <p id="bp-activate-result" role="status"></p>
 <p><button class="bp-link" id="bp-deactivate" hidden>Remove the licence from this browser</button></p>
-<p class="note">This is the only page on the site that contacts another service. It sends your licence key to the payment provider to confirm it is valid. Statements are never involved.</p>
+<p class="note">${local ? 'Your key is checked on this device. This page sends nothing anywhere, and statements are never involved.' : 'This is the only page on the site that contacts another service. It sends your licence key to the payment provider to confirm it is valid. Statements are never involved.'}</p>
 <p><a href="{rel}">Back to the converter</a></p>`)}`,
   };
 

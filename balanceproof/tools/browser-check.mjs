@@ -4,7 +4,7 @@
 // offline conversion, and that no request ever leaves the site's own origin.
 //   node tools/browser-check.mjs [--shot file.png]
 import { createRequire } from 'node:module';
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -15,6 +15,8 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const PORT = 4173 + Math.floor(Math.random() * 500), BASE = `http://localhost:${PORT}/nexus/`;
 const shot = process.argv.includes('--shot') ? process.argv[process.argv.indexOf('--shot') + 1] : null;
 const fails = [], ok = (cond, msg) => { console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`); if (!cond) fails.push(msg); };
+// Builds the site with other settings. The build prints its "todo:" lines as warnings, so both streams are kept.
+const buildWith = (file, dir) => { const r = spawnSync(process.execPath, [path.join(root, 'tools/build.mjs'), '--config', file, '--out', dir], { encoding: 'utf8' }); return { ok: r.status === 0, text: `${r.stdout}\n${r.stderr}` }; };
 
 const server = spawn(process.execPath, [path.join(root, 'tools/serve.mjs'), 'dist', '--port', String(PORT), '--base', '/nexus/'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 600));
@@ -166,9 +168,12 @@ try {
   await page.locator('.bp-stamp').first().waitFor({ timeout: 20000 });
   ok(/Reconciled/i.test(await page.locator('.bp-stamp').first().innerText()), 'landing page: converter works from convert/chase/');
 
-  // 7. activation page: loads cleanly and says it is not switched on
+  // 7. activation page: loads cleanly and is switched on exactly when the settings give it a way to check a key
+  const co = JSON.parse(await fs.readFile(path.join(root, 'site.config.json'), 'utf8')).checkout;
+  const on = co.provider === 'key' ? (co.keyHashes || []).length > 0 : co.provider === 'gumroad' ? !!co.gumroadProductId : !!co.polarOrganizationId;
   await page.goto(`${BASE}activate/`, { waitUntil: 'load' });
-  ok(/not switched on/.test(await page.locator('#bp-activate-result').innerText()), 'activate: reports that checkout is not configured');
+  const actNote = await page.locator('#bp-activate-result').innerText(), boxOff = await page.locator('#bp-key').isDisabled();
+  ok(on ? !boxOff && !/not switched on/.test(actNote) : boxOff && /not switched on/.test(actNote), `activate: the page ${on ? 'takes a key' : 'says it is not switched on'}, as the settings say`);
 
   // 8. every other page renders without errors
   const sitemap = await (await fetch(`${BASE}sitemap.xml`)).text();
@@ -183,6 +188,7 @@ try {
 
   // 9. the paid path, for both payment providers
   for (const provider of ['polar', 'gumroad']) await paidPath(browser, provider);
+  await keyPath(browser);
 } finally { await browser.close(); server.kill(); }
 // The paid path. The site is rebuilt with checkout switched on, and the payment provider is played by this script. That proves
 // what the pages do with the provider's answers (the form, the security policy, storage, the unlock). It cannot prove that the
@@ -195,8 +201,8 @@ async function paidPath(browser, provider) {
   const dir = `dist-test-${provider}`, cfgFile = path.join(os.tmpdir(), `bp-${provider}-${process.pid}.json`);
   const port = PORT + (provider === 'polar' ? 501 : 502), site = `http://localhost:${port}/nexus/`;
   await fs.writeFile(cfgFile, JSON.stringify(cfg));
-  const built = execFileSync(process.execPath, [path.join(root, 'tools/build.mjs'), '--config', cfgFile, '--out', dir], { encoding: 'utf8' });
-  ok(!/todo:/.test(built), `${provider}: a fully filled-in config builds with nothing left to do`);
+  const built = buildWith(cfgFile, dir);
+  ok(built.ok && !/todo:/.test(built.text), `${provider}: a fully filled-in config builds with nothing left to do`);
   const srv = spawn(process.execPath, [path.join(root, 'tools/serve.mjs'), dir, '--port', String(port), '--base', '/nexus/'], { stdio: 'ignore' });
   await new Promise((r) => setTimeout(r, 600));
   const ctx = await browser.newContext({ acceptDownloads: true });
@@ -262,6 +268,113 @@ async function paidPath(browser, provider) {
     ok(bad.length === 0, `${provider}: no security-policy violation or script error on the paid path${bad.length ? `\n     ${bad.slice(0, 5).join('\n     ')}` : ''}`);
   } catch (e) {
     ok(false, `${provider}: the paid path stopped part-way: ${String(e.message).split('\n')[0]}`);
+  } finally {
+    await ctx.close(); srv.kill();
+    await fs.rm(cfgFile, { force: true }); await fs.rm(path.join(root, dir), { recursive: true, force: true });
+  }
+}
+
+// The paid path with no provider to play: a key sold through a plain checkout link (provider "key"), such as a Stripe
+// Payment Link that sends the buyer back to /activate/?key=…. The key is checked on the device, so everything the site
+// does here is real. What stays unproven is the checkout itself: that the payment page really redirects to that address.
+async function keyPath(browser) {
+  const { newKey, hashKey, tidy } = await import('../src/app/key.js');
+  const base = JSON.parse(await fs.readFile(path.join(root, 'site.config.json'), 'utf8'));
+  const PRO = 'https://buy.example.test/pro', PRACTICE = 'https://buy.example.test/practice';
+  const good = newKey(), second = newKey(), unknown = newKey();
+  const cfg = { ...base, supportEmail: 'help@example.test', legal: { ...base.legal, owner: 'Example Ltd' },
+    checkout: { ...base.checkout, provider: 'key', proUrl: PRO, practiceUrl: PRACTICE, keyHashes: [await hashKey(good), await hashKey(second)] } };
+  const dir = 'dist-test-key', cfgFile = path.join(os.tmpdir(), `bp-key-${process.pid}.json`);
+  const port = PORT + 503, site = `http://localhost:${port}/nexus/`;
+  await fs.writeFile(cfgFile, JSON.stringify(cfg));
+  const other = path.join(os.tmpdir(), `bp-key-other-${process.pid}.json`);
+  const serve = async () => { const s = spawn(process.execPath, [path.join(root, 'tools/serve.mjs'), dir, '--port', String(port), '--base', '/nexus/'], { stdio: 'ignore' }); await new Promise((r) => setTimeout(r, 600)); return s; };
+
+  // a key pasted into the public config by mistake stops the build
+  await fs.writeFile(other, JSON.stringify({ ...cfg, checkout: { ...cfg.checkout, keyHashes: [good] } }));
+  const refused = buildWith(other, dir);
+  ok(!refused.ok && /not a SHA-256 hash/.test(refused.text) && !refused.text.includes(good), 'key: the build refuses a licence key written into the public config in place of its hash, and does not print it');
+
+  // no hash yet: the build says what is missing, and the activation page is switched off
+  await fs.writeFile(other, JSON.stringify({ ...cfg, checkout: { ...cfg.checkout, keyHashes: [] } }));
+  const empty = buildWith(other, dir);
+  await fs.rm(other, { force: true });
+  {
+    const srv0 = await serve(), ctx0 = await browser.newContext();
+    try {
+      const p0 = await ctx0.newPage();
+      await p0.goto(`${site}activate/?key=${good}`, { waitUntil: 'load' });
+      const note = await p0.locator('#bp-activate-result').innerText();
+      ok(empty.ok && /todo: checkout\.keyHashes is empty/.test(empty.text) && /not switched on/.test(note) && (await p0.locator('#bp-key').isDisabled()) && !(await p0.evaluate(() => localStorage.getItem('bp.license'))), 'key: with no key hash in the settings the build says so, and the activation page is switched off and unlocks nothing');
+    } finally { await ctx0.close(); srv0.kill(); await new Promise((r) => setTimeout(r, 200)); }
+  }
+
+  const built = buildWith(cfgFile, dir);
+  ok(built.ok && !/todo:/.test(built.text), 'key: a fully filled-in config builds with nothing left to do');
+  let leaked = [];
+  const walk = async (d) => { for (const e of await fs.readdir(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) await walk(f); else if (/\.(js|mjs|html|json|txt|xml|css)$/.test(e.name)) { const t = await fs.readFile(f, 'utf8'); if ([good, second].some((k) => t.includes(k) || t.includes(tidy(k)))) leaked.push(e.name); } } };
+  await walk(path.join(root, dir));
+  ok(leaked.length === 0, `key: the built site holds the hashes and no licence key${leaked.length ? ` (found in ${leaked.join(', ')})` : ''}`);
+
+  const srv = await serve();
+  const ctx = await browser.newContext({ acceptDownloads: true });
+  try {
+    const page = await ctx.newPage(), bad = [], outside = [];
+    page.on('console', (m) => { if (/^CSP /.test(m.text())) bad.push(m.text()); });
+    page.on('pageerror', (e) => bad.push(`pageerror: ${e.message}`));
+    page.on('request', (r) => { const u = r.url(); if (!u.startsWith(site) && !u.startsWith('blob:') && !u.startsWith('data:')) outside.push(`${new URL(page.url()).pathname} -> ${u}`); });
+    await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => console.error(`CSP ${e.violatedDirective} ${e.blockedURI}`)));
+    const result = page.locator('#bp-activate-result'), stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('bp.license')));
+    const settled = async () => { await page.waitForFunction(() => { const t = document.getElementById('bp-activate-result').textContent; return t && !/Checking/.test(t); }); return result.innerText(); };
+    const sampleExcel = async () => {
+      await page.goto(site, { waitUntil: 'load' });
+      await page.getByRole('button', { name: 'US checking account' }).click();
+      await page.locator('.bp-stamp').first().waitFor({ timeout: 20000 });
+      const dl = page.waitForEvent('download', { timeout: 4000 }).then(() => 'file', () => null);
+      await page.locator('[data-act="export"][data-format="xlsx"]').first().click();
+      return (await page.locator('#bp-modal[open]').isVisible()) ? 'dialog' : dl;
+    };
+
+    // a link with a key nobody was sold
+    await page.goto(`${site}activate/?key=${unknown}`, { waitUntil: 'load' });
+    const wrong = await settled();
+    ok(/not recognised/.test(wrong) && !(await stored()) && !page.url().includes('key='), 'key: a link with an unknown key is refused at once, nothing is stored, and the key leaves the address bar');
+    ok((await sampleExcel()) === 'dialog', 'key: without a valid key the Excel export still asks for Pro');
+
+    // the buyer's arrival from the checkout: no typing, no click
+    await page.goto(`${site}activate/?key=${good}`, { waitUntil: 'load' });
+    const arrived = await settled(), lic = await stored();
+    ok(/Licence activated/.test(arrived) && arrived.includes(good) && lic && lic.status === 'active' && lic.provider === 'key' && !page.url().includes('key='), 'key: arriving from the checkout unlocks Pro with no typing, shows the key to keep, and clears it from the address bar');
+    ok((await sampleExcel()) === 'file', 'key: with Pro active, the Excel export downloads with no upgrade dialog');
+
+    // coming back later: the page still shows the key, and the licence can be removed
+    await page.goto(`${site}activate/`, { waitUntil: 'load' });
+    const later = await result.innerText();
+    await page.locator('#bp-deactivate').click();
+    const after = await sampleExcel();
+    ok(/Pro is active/.test(later) && later.includes(good) && !(await stored()) && after === 'dialog' && (await page.locator(`#bp-modal a[href="${PRO}"]`).count()) === 1, 'key: the activation page keeps showing the key, the licence can be removed, and the upgrade dialog then links to the checkout');
+
+    // the second browser: the key typed by hand, in lower case, with spaces for dashes and the letter O for a zero
+    await page.goto(`${site}activate/`, { waitUntil: 'load' });
+    await page.locator('#bp-key').fill(`  ${second.toLowerCase().replace(/-/g, ' ').replace(/0/g, 'o')} `);
+    await page.locator('#bp-activate button').click();
+    const typed = await settled();
+    ok(/Licence activated/.test(typed) && typed.includes(second) && (await stored()).key === second, 'key: a key typed by hand works whatever its case, spacing or O-for-zero slips, and every valid key is accepted');
+
+    await page.goto(`${site}pricing/`, { waitUntil: 'load' });
+    const buys = [await page.locator(`a[href="${PRO}"]`).count(), await page.locator(`a[href="${PRACTICE}"]`).count()];
+    const pricing = await page.locator('main').innerText();
+    await page.goto(`${site}privacy/`, { waitUntil: 'load' });
+    const privacy = await page.locator('main').innerText();
+    ok(buys[0] > 0 && buys[1] > 0 && /checkout brings you back/.test(pricing) && !/arrives by email/.test(pricing) && /No page on this site contacts another service/.test(privacy) && !/seller of record/.test(privacy), 'key: pricing links to both checkouts, and the pages describe this way of buying, not a key sent by email');
+
+    await page.goto(`${site}activate/`, { waitUntil: 'load' });
+    const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
+    ok(/connect-src 'self';/.test(csp) && !/https?:/.test(csp), 'key: the activation page may contact its own origin only, like the converter');
+    ok(outside.length === 0, `key: no request left the site's origin on the whole paid path${outside.length ? ` (${outside.slice(0, 4).join(', ')})` : ''}`);
+    ok(bad.length === 0, `key: no security-policy violation or script error on the paid path${bad.length ? `\n     ${bad.slice(0, 5).join('\n     ')}` : ''}`);
+  } catch (e) {
+    ok(false, `key: the paid path stopped part-way: ${String(e.message).split('\n')[0]}`);
   } finally {
     await ctx.close(); srv.kill();
     await fs.rm(cfgFile, { force: true }); await fs.rm(path.join(root, dir), { recursive: true, force: true });

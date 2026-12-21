@@ -5,7 +5,8 @@ export const MARK = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 14l
 // CSP: the converter pages may only talk to their own origin. The activation page may also reach the licence API.
 const CSP_APP = "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
 export const polarApi = (cfg) => (cfg.checkout.polarSandbox ? 'https://sandbox-api.polar.sh' : 'https://api.polar.sh');
-const cspActivate = (cfg) => CSP_APP.replace("connect-src 'self'", `connect-src 'self' ${cfg.checkout.provider === 'gumroad' ? 'https://api.gumroad.com' : polarApi(cfg)}`);
+// The "key" provider checks the licence key on the device, so its activation page keeps the converter's policy: own origin only.
+const cspActivate = (cfg) => (cfg.checkout.provider === 'key' ? CSP_APP : CSP_APP.replace("connect-src 'self'", `connect-src 'self' ${cfg.checkout.provider === 'gumroad' ? 'https://api.gumroad.com' : polarApi(cfg)}`));
 
 /**
  * p: { path, title, description, body, crumbs?, jsonld?, app?, activate?, noindex? }

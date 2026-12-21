@@ -14,12 +14,16 @@
     "terms": "One payment. No subscription."
   },
   "checkout": {
-    "provider": "polar",
+    "provider": "key",
     "proUrl": "",
     "practiceUrl": "",
     "polarOrganizationId": "",
     "gumroadProductId": "",
-    "polarSandbox": false
+    "polarSandbox": false,
+    "keyHashes": [
+      "2cf56db4c63cac0c3a02d93a1182b1560cc867d35f3517e1a80c7bd1ce7aaaff",
+      "475a7cd654b1507bc00eb76e6c0f93baabce8474bca5872c589584737409bc3b"
+    ]
   },
   "free": {
     "statementsPerDay": 3
