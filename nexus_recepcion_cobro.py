@@ -24,6 +24,8 @@ Oferta (una sola): $299 de instalacion + $149 al mes. Price IDs de Stripe:
         el Checkout cobra la instalacion junto al primer mes; si no, el Checkout cobra
         solo la mensualidad y la instalacion se factura aparte (p. ej. 50/50 con
         Stripe Invoicing). El texto de /pilot cambia solo segun este caso.
+    NEXUS_PILOTO_CUPOS  piloto pagado (p. ej. 3): los primeros N negocios que pagan por
+        Checkout no pagan la instalacion; cuando se llenan, se cobra normal.
     NEXUS_STRIPE_KEY, NEXUS_STRIPE_WEBHOOK_SECRET, NEXUS_BASE_URL   (compartidos)
 """
 
@@ -64,10 +66,34 @@ PLANES = {
 }
 
 
+def cupos_piloto() -> int:
+    """Cupos del piloto (NEXUS_PILOTO_CUPOS, p. ej. 3): esos primeros negocios no
+    pagan la instalacion. 0 o vacio = sin piloto."""
+    try:
+        return max(0, int(os.environ.get("NEXUS_PILOTO_CUPOS", "") or 0))
+    except ValueError:
+        return 0
+
+
+def cupos_piloto_libres() -> int:
+    """Cupos del piloto que quedan: los totales menos los negocios que ya pagaron
+    por Checkout (tienen suscripcion de Stripe, activa o no)."""
+    total = cupos_piloto()
+    if not total:
+        return 0
+    init()
+    with _conn() as c:
+        usados = c.execute("SELECT COUNT(*) FROM negocios "
+                           "WHERE COALESCE(stripe_subscription_id, '') <> ''").fetchone()[0]
+    return max(0, total - usados)
+
+
 def instalacion_en_checkout(plan: str = PLAN_UNICO) -> bool:
-    """True si el Checkout cobra la instalacion (hay price ID de pago unico)."""
+    """True si el Checkout cobra la instalacion: hay price ID de pago unico y no
+    quedan cupos del piloto (en el piloto la instalacion va gratis)."""
     p = PLANES.get((plan or "").lower()) or {}
-    return bool(p.get("instalacion_env") and os.environ.get(p["instalacion_env"], ""))
+    return bool(p.get("instalacion_env") and os.environ.get(p["instalacion_env"], "")
+                and not cupos_piloto_libres())
 
 
 # Estados de suscripcion de Stripe que consideramos "pagando".
@@ -238,9 +264,13 @@ def crear_checkout(slug: str, plan: str, email: str = "",
     ]
     # Instalacion: precio de pago unico en el mismo Checkout. En modo suscripcion,
     # Stripe lo cobra una sola vez, en la primera factura, junto al primer mes.
+    # Piloto: mientras queden cupos, la instalacion no se cobra.
+    piloto = cupos_piloto_libres() > 0
     setup_id = os.environ.get(p["instalacion_env"], "") if p.get("instalacion_env") else ""
-    if setup_id:
+    if setup_id and not piloto:
         datos += [("line_items[1][price]", setup_id), ("line_items[1][quantity]", "1")]
+    if piloto:
+        datos.append(("metadata[piloto]", "1"))
     datos += [
         ("success_url", success_url or f"{BASE_URL}/panel/{slug}?pago=ok"),
         ("cancel_url", cancel_url or f"{BASE_URL}/panel/{slug}"),

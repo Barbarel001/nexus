@@ -169,6 +169,7 @@ Hazlo primero en **modo prueba** (interruptor *Test mode* en el panel de Stripe)
    NEXUS_STRIPE_WEBHOOK_SECRET=whsec_...
    NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL=price_...      # el de $149 al mes (recurrente)
    NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION=price_...  # el de $299, pago único (opcional)
+   NEXUS_PILOTO_CUPOS=3   # piloto: los 3 primeros negocios no pagan la instalación
    ```
 
 5. Recarga: `docker compose up -d --force-recreate nexus`

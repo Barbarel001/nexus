@@ -207,6 +207,7 @@ def test_landing_ya_no_muestra_los_planes_viejos():
 
 
 def test_landing_explica_instalacion_facturada_aparte(monkeypatch):
+    monkeypatch.delenv("NEXUS_PILOTO_CUPOS", raising=False)
     monkeypatch.delenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", raising=False)
     html = _cliente().get("/pilot").get_data(as_text=True)
     assert "Hoy pagas el primer mes ($149)" in html
@@ -214,10 +215,20 @@ def test_landing_explica_instalacion_facturada_aparte(monkeypatch):
 
 
 def test_landing_explica_instalacion_en_el_pago(monkeypatch):
+    monkeypatch.delenv("NEXUS_PILOTO_CUPOS", raising=False)
     monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
     html = _cliente().get("/pilot").get_data(as_text=True)
     assert "Hoy pagas la instalación ($299) y el primer mes ($149)" in html
     assert "facturamos aparte" not in html
+
+
+def test_landing_piloto_sin_instalacion(monkeypatch):
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "3")
+    html = _cliente().get("/pilot").get_data(as_text=True)
+    assert "Precio piloto: sin los $299 de instalación para los primeros 3 negocios" in html
+    assert "7 días de aviso" in html and "quedan 3 cupos" in html
+    assert "Hoy pagas la instalación" not in html
 
 
 def test_endpoint_empezar_sin_stripe_responde_503_pero_guarda_el_lead(monkeypatch):

@@ -371,8 +371,15 @@ def _html_planes() -> tuple:
     tarjetas = []
     for clave, p in cobro.PLANES.items():
         items = "".join(f"<li>{html.escape(x)}</li>" for x in p.get("incluye", []))
-        setup = (f'<p class="setup">+ {html.escape(p["instalacion"])} de instalación (pago único)</p>'
-                 if p.get("instalacion") else "")
+        libres = cobro.cupos_piloto_libres()
+        if not p.get("instalacion"):
+            setup = ""
+        elif libres:
+            setup = (f'<p class="setup"><s>{html.escape(p["instalacion"])} de instalación</s> '
+                     f'gratis en el piloto ({"queda 1 cupo" if libres == 1 else f"quedan {libres} cupos"})</p>')
+        else:
+            setup = f'<p class="setup">+ {html.escape(p["instalacion"])} de instalación (pago único)</p>'
+
         tarjetas.append(
             f'<div class="plan dest"><h3>{html.escape(p["nombre"])}</h3>'
             f'<div class="precio">{html.escape(p["precio"])}</div>{setup}<ul>{items}</ul>'
@@ -387,6 +394,10 @@ def _texto_cobro() -> str:
     import nexus_recepcion_cobro as cobro
     p = cobro.PLANES[cobro.PLAN_UNICO]
     mes = p["precio"].replace("/mes", "")
+    if cobro.cupos_piloto_libres():
+        return (f"Precio piloto: sin los {p['instalacion']} de instalación para los primeros "
+                f"{cobro.cupos_piloto()} negocios. Hoy pagas el primer mes ({mes}) y después "
+                f"{mes} al mes. Cancela cuando quieras con 7 días de aviso.")
     if cobro.instalacion_en_checkout():
         return (f"Hoy pagas la instalación ({p['instalacion']}) y el primer mes ({mes}). "
                 f"Después, {mes} al mes. Cancela cuando quieras.")

@@ -169,6 +169,7 @@ def _capturar_checkout(monkeypatch):
     """Sustituye la llamada a Stripe y devuelve un dict con los datos enviados."""
     import urllib.parse
     capt = {}
+    monkeypatch.delenv("NEXUS_PILOTO_CUPOS", raising=False)
 
     def falso(req, timeout=None):
         capt["url"] = req.full_url
@@ -215,6 +216,55 @@ def test_checkout_sin_precio_mensual_lanza(monkeypatch):
     monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
     with pytest.raises(RuntimeError, match="NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL"):
         cobro.crear_checkout("a", cobro.PLAN_UNICO)
+
+
+def _pagar(slug, sub):
+    saas.crear_negocio(slug.title(), slug=slug)
+    cobro.procesar_evento(_evento("checkout.session.completed", {
+        "customer": f"cus_{sub}", "subscription": sub, "metadata": {"negocio": slug}}))
+
+
+def test_cupos_piloto(monkeypatch):
+    monkeypatch.delenv("NEXUS_PILOTO_CUPOS", raising=False)
+    assert cobro.cupos_piloto() == 0 and cobro.cupos_piloto_libres() == 0
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "no-numero")
+    assert cobro.cupos_piloto() == 0
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "3")
+    saas.crear_negocio("Sin pagar", slug="sin-pagar")  # no cuenta: no ha pagado
+    assert cobro.cupos_piloto_libres() == 3
+    _pagar("uno", "sub_1")
+    _pagar("dos", "sub_2")
+    assert cobro.cupos_piloto_libres() == 1
+    _pagar("tres", "sub_3")
+    _pagar("cuatro", "sub_4")
+    assert cobro.cupos_piloto_libres() == 0
+
+
+def test_checkout_piloto_no_cobra_instalacion(monkeypatch):
+    saas.crear_negocio("A", slug="a")
+    capt = _capturar_checkout(monkeypatch)
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL", "price_mes")
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "3")
+    assert cobro.instalacion_en_checkout() is False
+    cobro.crear_checkout("a", cobro.PLAN_UNICO)
+    d = capt["datos"]
+    assert d["line_items[0][price]"] == ["price_mes"]
+    assert "line_items[1][price]" not in d
+    assert d["metadata[piloto]"] == ["1"]
+
+
+def test_checkout_cobra_instalacion_al_llenarse_el_piloto(monkeypatch):
+    capt = _capturar_checkout(monkeypatch)
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_MENSUAL", "price_mes")
+    monkeypatch.setenv("NEXUS_STRIPE_PRICE_RECEPCION_INSTALACION", "price_setup")
+    monkeypatch.setenv("NEXUS_PILOTO_CUPOS", "1")
+    _pagar("primero", "sub_1")
+    saas.crear_negocio("Segundo", slug="segundo")
+    cobro.crear_checkout("segundo", cobro.PLAN_UNICO)
+    d = capt["datos"]
+    assert d["line_items[1][price]"] == ["price_setup"]
+    assert "metadata[piloto]" not in d
 
 
 def test_webhook_sin_plan_guarda_la_oferta_unica():
