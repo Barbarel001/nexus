@@ -384,8 +384,17 @@ const joinDesc = (parts) => parts.join(' ').replace(/\s+/g, ' ').replace(/^[\s|:
 function extractItems(lines, table, ctx) {
   const { cols } = table;
   // Section tracking.
-  let sec = 'neutral';
-  for (const ln of lines) { if (ln.kind === 'section') sec = ln.section; else if (ln.kind === 'header' && sec === 'skip' && ln.scope && ln.scope.hasDesc) sec = 'neutral'; ln.sec = sec; }
+  // A list of pending items ends at the next heading, at a balance line, or at the column headings of the next table.
+  let sec = 'neutral', pendRows = 0;
+  for (const ln of lines) {
+    if (ln.kind === 'section') { sec = ln.section; pendRows = 0; }
+    else if (ln.kind === 'header' && sec === 'skip' && ln.scope && ln.scope.hasDesc) sec = 'neutral';
+    else if (sec === 'pending') {
+      if (ln.kind === 'bal' || (ln.kind === 'header' && pendRows > 0)) sec = 'neutral';
+      else if (ln.kind === 'text' && ln.lead) pendRows++;
+    }
+    ln.sec = sec;
+  }
   // Secondary date columns (value date, posting date in the middle of a row).
   const dc = {}; let nDated = 0;
   for (const ln of lines) if (ln.kind === 'text' && ln.lead) { nDated++; for (const dt of ln.dates) if (dt !== ln.lead && dt !== ln.date2) { const k = Math.round(dt.x0 / 8); dc[k] = (dc[k] || 0) + 1; } }
@@ -453,7 +462,7 @@ function extractItems(lines, table, ctx) {
     const vals = rowValues(ln, cols, labels);
     if (ln.lead && (ln.stray || ln.sec === 'skip') && isSentence(ln)) { cur = null; pend = null; lastLine = ln; continue; }
     if (ln.lead) {
-      lastDate = ln.lead; dateHeading = heading; apart = ln.stray ? { stray: true } : {};
+      lastDate = ln.lead; dateHeading = heading; apart = ln.stray || ln.sec === 'skip' || ln.sec === 'pending' ? { stray: true } : {};
       const words = descWords(ln, vals.usedAmts, dateCols);
       if (vals.any) {
         const hasText = words.some((w) => /[A-Za-zÀ-ÿ]/.test(w.str));
@@ -617,11 +626,12 @@ export function parseStatement(pages, opts = {}) {
   if (opts.debug) opts.debug({ lines, table, items, meta });   // for tools/convert.mjs --debug
 
   // Segments: one per account found in the PDF.
+  const segment = (list) => {
   const segs = []; let seg = null;
   const newSeg = () => { seg = { seq: [], txns: [], open: null, close: null, closeSummary: null }; segs.push(seg); };
   newSeg();
-  const lastTxn = items.map((x) => x.type).lastIndexOf('txn');
-  items.forEach((it, ii) => {
+  const lastTxn = list.map((x) => x.type).lastIndexOf('txn');
+  list.forEach((it, ii) => {
     if (it.type === 'anchor') {
       if (it.kind === 'open') {
         if (seg.txns.length && seg.open === null && ii > lastTxn) { seg.open = it.bal; seg.seq.unshift({ anchor: true, bal: it.bal }); return; }
@@ -635,7 +645,8 @@ export function parseStatement(pages, opts = {}) {
       }
     } else { seg.seq.push(it); seg.txns.push(it); }
   });
-  const live = segs.filter((s) => s.txns.length);
+  return segs.filter((s) => s.txns.length);
+  };
   const warnings = [];
   const show = (t) => `\u201c${[t.iso || '', joinDesc(t.parts), (t.abs / 100).toFixed(2)].filter(Boolean).join(' ')}\u201d (page ${t.page + 1})`;
 
@@ -645,7 +656,7 @@ export function parseStatement(pages, opts = {}) {
     const out = new Set(), notes = [];
     const run = () => resolveSegment(out.size ? { ...s, txns: s.txns.filter((t) => !out.has(t)), seq: s.seq.filter((x) => !out.has(x)) } : s, { kind: k, cols: table.cols });
     const proven = (r) => r.account.status === 'reconciled' || r.account.status === 'chain';
-    const without = (rows) => { rows.forEach((t) => out.add(t)); const r = run(); if (proven(r)) return r; rows.forEach((t) => out.delete(t)); return null; };
+    const without = (rows, good = proven) => { rows.forEach((t) => out.add(t)); const r = run(); if (good(r)) return r; rows.forEach((t) => out.delete(t)); return null; };
     let res = run();
     // (a) A cheque summary that repeats cheques already in the transaction list.
     const grid = s.txns.filter((t) => t.grid);
@@ -663,12 +674,18 @@ export function parseStatement(pages, opts = {}) {
       let r = without(strays), gone = strays;
       if (!r && strays.length > 1 && strays.length <= 8) for (const t of strays) { r = without([t]); if (r) { gone = [t]; break; } }
       if (r) { res = r; notes.push({ code: 'left-out', rows: gone }); }
+    } else if (res.account.status !== 'reconciled') {
+      // Rows under a heading that is not a transaction list (pending items, a summary) and that no balance confirms:
+      // if the statement reconciles in full once they are set aside, they were never part of it.
+      const soft = strays.filter((t) => t.sec === 'pending' || t.sec === 'skip');
+      const r = soft.length ? without(soft, (x) => x.account.status === 'reconciled') : null;
+      if (r) { res = r; notes.push({ code: 'left-out', rows: soft }); }
     }
     const loose = res.account.status === 'reconciled' ? [] : res.rows.filter((t) => t.stray && t.verified !== true);
     if (loose.length) notes.push({ code: 'apart', rows: loose });
     return { res, notes };
   };
-  const build = (k) => {
+  const build = (k, live) => {
     const transactions = [], accounts = [], notes = [];
     live.forEach((s, si) => {
       const { res, notes: n } = settle(s, k);
@@ -687,14 +704,28 @@ export function parseStatement(pages, opts = {}) {
   const wordSign = (d) => { const t = norm(d); return WORDS_IN.test(t) ? (/\bfees?\b|\bcharges?\b/.test(t) ? 0 : 1) : WORDS_OUT.test(t) ? -1 : 0; };
   const lean = (rows) => { let agree = 0, against = 0; for (const t of rows) { const w = wordSign(t.description); if (!w || !t.amount) continue; if ((t.amount > 0) === (w > 0)) agree++; else against++; } return { agree, against }; };
   const RANK = { reconciled: 0, chain: 1, unverifiable: 2, mismatch: 3 };
-  let out = build(kind), tilt = lean(out.transactions);
+  // Doubtful rows (lines that stand apart from every table, rows under "pending" or summary headings) can also split the
+  // statement into the wrong accounts or hide its closing balance. So the statement is read both ways, and the reading
+  // without them wins only if it is proven in full where the reading with them is not.
+  const doubtful = items.filter((it) => it.type === 'txn' && it.stray);
+  // Proven in full: opening + rows = closing, or a running balance that confirms every row (the first row of an export
+  // with no opening balance has nothing before it to be checked against).
+  const proven = (o) => o.transactions.length > 0 && o.accounts.every((a) => a.status === 'reconciled' || (a.status === 'chain' && a.rowsFailed === 0 && a.rowsVerified >= a.rows - (a.openingDerived ? 1 : 0)));
+  const read = (k) => {
+    let o = build(k, segment(items));
+    if (!doubtful.length || proven(o)) return o;
+    const bare = build(k, segment(items.filter((it) => !(it.type === 'txn' && it.stray))));
+    if (proven(bare)) { bare.notes.push({ code: 'left-out', rows: doubtful }); return bare; }
+    return build(k, segment(items));          // solving rewrites the rows: put this reading back
+  };
+  let out = read(kind), tilt = lean(out.transactions);
   if (opts.kind !== 'bank' && opts.kind !== 'card' && tilt.against >= 4 && tilt.against >= 3 * tilt.agree) {
     const other = kind === 'card' ? 'bank' : 'card';
-    const alt = build(other), tilt2 = lean(alt.transactions);
+    const alt = read(other), tilt2 = lean(alt.transactions);
     if (tilt2.agree >= 3 * tilt2.against && RANK[alt.status] <= RANK[out.status]) {
       warnings.push({ code: 'kind-by-words', msg: `Read as a ${other === 'bank' ? 'bank account' : 'card account'}. The wording pointed to a ${kind === 'bank' ? 'bank account' : 'card'}, but deposits, refunds and fees only come out the right way round this way.` });
       out = alt; tilt = tilt2; kind = other; meta.kind = other;
-    } else out = build(kind);          // solving rewrites the rows: put this reading back
+    } else out = read(kind);
   }
   const { transactions, accounts } = out;
   if (!nWords) warnings.push({ code: 'no-text', msg: 'This PDF has no text layer (it is a scan or photo). Text-based PDFs downloaded from online banking work best.' });
@@ -710,7 +741,7 @@ export function parseStatement(pages, opts = {}) {
     else if (n.code === 'left-out') warnings.push({ code: n.code, msg: `${k} line${k === 1 ? '' : 's'} that looked like ${k === 1 ? 'a transaction was' : 'transactions were'} left out, because the statement only adds up without ${k === 1 ? 'it' : 'them'}: ${list}.` });
     else if (n.code === 'apart') warnings.push({ code: n.code, msg: `${k} row${k === 1 ? ' stands' : 's stand'} apart from the transaction tables and no balance confirms ${k === 1 ? 'it' : 'them'}. Check that ${k === 1 ? 'it belongs' : 'they belong'}: ${list}.` });
   }
-  if (live.length > 1) warnings.push({ code: 'multi-account', msg: `This PDF contains ${live.length} accounts. Each one is reconciled separately.` });
+  if (accounts.length > 1) warnings.push({ code: 'multi-account', msg: `This PDF contains ${accounts.length} accounts. Each one is reconciled separately.` });
   meta.accounts = accounts;
   meta.amountLast = amountLast;
   const reconciliation = summarize(transactions, accounts, kind);

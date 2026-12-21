@@ -102,9 +102,10 @@ test('the result does not depend on scale, order, position or sub-point jitter',
 // ---- the scrambled copy used for bug reports
 // Real statements carry pages that are not transactions: notices, fee schedules, rewards, payment slips. Build such a
 // page out of plain words (one item per word) and add it to the end of a statement.
-const extraPage = (pages, kind, variant) => {
+const extraPage = (pages, kind, variant, style = 'dot') => {
   const p0 = pages[0], items = [];
-  const amtX = Math.max(...pages.flatMap((p) => p.items.filter((i) => /^\(?-?[$£€]?\d[\d.,\u00a0 ]*[.,]\d{2}\)?(CR|DR)?-?$/.test(i.str)).map((i) => i.x + i.w)));
+  // the right edge of the statement's right-most money column
+  const amtX = Math.max(p0.width * 0.5, ...pages.flatMap((p) => p.items.filter((i) => /\d[.,]\d{2}\D{0,3}$/.test(i.str.trim())).map((i) => i.x + i.w)));
   let y = 60; const nl = (k = 1) => { y += 11 * k; };
   const line = (text, x, h = 8) => { let cx = x; for (const w of text.split(' ')) { const ww = w.length * h * 0.5; items.push({ str: w, x: cx, y, w: ww, h }); cx += ww + h * 0.28; } };
   const right = (text, xr, h = 8) => { const ww = text.length * h * 0.5; items.push({ str: text, x: xr - ww, y, w: ww, h }); };
@@ -120,6 +121,11 @@ const extraPage = (pages, kind, variant) => {
   } else if (variant === 'rewards') {
     line('Rewards Summary', 40, 10); nl(1.6);
     for (const [a, b] of [['Previous points balance', '12,345'], ['Points earned this period', '1,204'], ['Points redeemed', '0'], ['Cash back earned this period', '$8.76'], ['Cash back year to date', '$104.20']]) { line(a, 40); right(b, amtX); nl(); }
+  } else if (variant === 'pending') {   // items the bank has not posted yet: a proper table, but not part of the balance
+    line('Pending Transactions', 40, 10); nl(1.6);
+    line('Date', 40); line('Description', 100); right('Amount', amtX); nl(1.2);
+    const dec = style === 'comma' ? ',' : '.';
+    for (const [a, b, c] of [['02/01/2026', 'CARD AUTHORISATION GROCER 4411', '23.10'], ['02/01/2026', 'CARD AUTHORISATION FUEL STOP', '48.00'], ['02/02/2026', 'ONLINE TRANSFER TO SAVINGS', '150.00']]) { line(a, 40); line(b, 100); right(c.replace('.', dec), amtX); nl(); }
   } else if (variant === 'slip') {   // a payment slip whose last line looks exactly like a transaction
     line('Payment Coupon', 40, 10); nl(1.6);
     line('Payment Due Date', 40); right('02/08/2026', 300); nl();
@@ -137,6 +143,19 @@ test('pages that are not transactions change nothing: notices, fee schedules, re
       const got = parseStatement(extraPage(pages, base.meta.kind, variant));
       assert.equal(got.meta.kind, base.meta.kind, `${name} + ${variant}: account type`);
       sameResult(base, got, `${name} + ${variant}`);
+    }
+  }
+});
+
+test('pending items, before or after the statement, are read and then left out because it adds up without them', async () => {
+  for (const name of names) {
+    const pages = await loadPages(path.join(dir, `${name}.pdf`)), base = parseStatement(pages);
+    const withPage = extraPage(pages, base.meta.kind, 'pending', base.meta.numberStyle), extra = withPage[withPage.length - 1];
+    for (const [where, doc] of [['after', withPage], ['before', [extra, ...pages]]]) {
+      const got = parseStatement(doc);
+      sameResult(base, got, `${name}, pending items ${where}`);
+      const w = got.warnings.find((x) => x.code === 'left-out');
+      assert.ok(w && /^3 lines/.test(w.msg) && /FUEL STOP 48\.00/.test(w.msg), `${name}, ${where}: the three pending items are named`);
     }
   }
 });

@@ -9,8 +9,10 @@ export const TOTAL = /^(sub)?totals?\b|^(grand\s+)?total\b|\btotals?\s+(deposits
 
 export const FOOTER = /^page\s+\d+(\s+of\s+\d+)?$|\bpage\s+\d+\s+of\s+\d+\b|^seite\s+\d+|^p[áa]gina\s+\d+|^\d+\s*\/\s*\d+$|\bcontinued\s+on\s+(the\s+)?(next|following|reverse)\b|\bmember\s+fdic\b|\bequal\s+housing\b|\bregistered\s+(office|in\s+england)\b|\bauthori[sz]ed\s+by\s+the\b|\bthis\s+page\s+(is\s+)?intentionally\b|\bplease\s+(examine|review|see|note|retain)\b|\bcustomer\s+service\b|^www\.|\bhttps?:\/\//;
 
-// Section headings. kind: credit | debit | checks | skip | neutral
+// Section headings. kind: credit | debit | checks | skip | pending | neutral
+// pending: a list of items that are not in the balance yet. Its rows are read, and left out if the statement adds up without them.
 export const SECTIONS = [
+  ['pending', /\bpending\s+(transactions?|items|activity|charges|debits|credits|deposits|withdrawals|payments|authori[sz]ations?)\b|\b(not\s+yet|to\s+be)\s+posted\b|\bauthori[sz]ations?\s+(on\s+hold|pending)\b|\bscheduled\s+(payments?|transfers?|transactions?)\b/],
   ['skip', /\bdaily\s+(ledger\s+|ending\s+|account\s+|collected\s+|closing\s+)?bal(ance)?s?\b|\b(ledger|ending)\s+balances?\s+(summary|by\s+date)\b|\bbalance\s+summary\b|\b(account|statement|activity|transaction|interest|fee|fees|rewards?|points|payment|overdraft)\s+summary\b|\bsummary\s+of\b|\binterest\s+(charge\s+calculation|rate|charged?\s+calculation)\b|\bimportant\s+(account\s+)?(information|messages?|notices?)\b|\bhow\s+to\s+(read|balance|reconcile|contact)\b|\bin\s+case\s+of\s+errors\b|\byear[- ]to[- ]date\b|\bfee\s+schedule\b|\b(overdraft|returned\s+item)\s+fees?\s+(summary|year)\b|\brewards\b|\bminimum\s+payment\s+warning\b/],
   ['checks', /^(che(ck|que)s?(\s+paid|\s+cleared|\s+presented|\s+posted)?|paid\s+che(ck|que)s|che(ck|que)s\s+and\s+(other\s+)?(debits|substitute))\b/],
   ['credit', /\bdeposits?(\s+(and|&)\s+(other\s+)?(credits?|additions?))?\b|\b(other|electronic|direct)\s+(credits?|deposits?)\b|\bcredits?\b(?!\s+(card|limit|line))|\badditions?\b|\bpayments?\s+(and|&)\s+(other\s+)?credits?\b|\bpayments?,?\s+credits?\b|\bmoney\s+in\b|\bpaid\s+in\b|\binterest\s+(paid|earned)\b|\b(eingänge|gutschriften|haben|abonos|ingresos|depósitos|crédits|entrées|accrediti|entrate)\b/],

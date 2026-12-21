@@ -1,7 +1,7 @@
 // tokens.js — recognise money amounts and dates in words.
 // All money is integer minor units ("cents") to keep arithmetic exact.
 
-const CUR_RE = /(?:US|CA|AU|NZ|HK|SG|[ACSR])?\$|[£€¥₹₱₩₪₺₦]|Rs\.?|^R(?=\d)/g;
+const CUR_RE = /(?:US|CA|AU|NZ|HK|SG|[ACSR])?\$|[£€¥₹₱₩₪₺₦]|Rs\.?|^R(?=\d)|^(?:INR|USD|EUR|GBP|CAD|AUD|NZD|CHF|SGD|HKD|ZAR|AED|JPY|CNY|MXN|BRL|SEK|NOK|DKK|PLN|MYR|PHP|IDR|THB|SAR)(?=[-+(]?\d)|(?<=\d)(?:INR|USD|EUR|GBP|CAD|AUD|NZD|CHF|SGD|HKD|ZAR|AED)$/g;
 export const CUR_WORD = /^(?:(?:US|CA|AU|NZ|HK|SG|[ACSR])?\$|[£€¥₹₱₩₪₺₦]|Rs\.?|INR|USD|EUR|GBP|CAD|AUD|NZD|CHF|SGD|HKD|ZAR)$/;
 
 const DOT_STYLE = /^(?:\d{1,3}(?:[,'’]\d{2,3})+|\d*)\.\d{2}$/;      // 1,234.56  12,34,567.89  1'234.56  .50
@@ -18,6 +18,7 @@ export function parseAmount(str, style = 'dot') {
   if (s.length < 3 && style !== 'int') return null;
   if (!/\d/.test(s)) return null;
   let sign = 0, marker = null;
+  s = s.replace(/(?<=\d)\*+$/, '');            // a footnote mark after the figure
   s = s.replace(CUR_RE, '');
   const m = /^(.*?)(CR|DR|Cr|Dr|cr|dr)$/.exec(s);
   if (m && /\d[-+)]?$/.test(m[1])) { marker = m[2].toUpperCase(); s = m[1]; }

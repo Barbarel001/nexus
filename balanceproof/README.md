@@ -10,9 +10,9 @@ This folder is self-contained. It shares nothing with the Nexus Python app in th
 
 | Claim | Evidence |
 |---|---|
-| Parser handles 21 statement layouts | 21 layout tests on generated statements, 952 transactions, all exact (`npm test`, 45 tests in all) |
+| Parser handles 21 statement layouts | 21 layout tests on generated statements, 952 transactions, all exact (`npm test`, 46 tests in all) |
 | The result does not hinge on exact positions | Every layout gives the identical result when printed at 60% or 170% size, moved on the page, delivered in a different order, with baselines off by 0.6pt or cells off sideways by 1pt, with text drawn twice, and with text delivered one character at a time |
-| Pages that are not transactions change nothing | Every layout gives the identical result with a page of notices, a fee schedule, a rewards summary or a payment slip added. A line that only looks like a transaction is left out when the statement adds up without it, and is quoted in a warning. A cheque summary that repeats listed cheques is counted once |
+| Pages that are not transactions change nothing | Every layout gives the identical result with a page of notices, a fee schedule, a rewards summary or a payment slip added. A list of pending items, before or after the statement, is read and then left out because the statement adds up without it. A line that only looks like a transaction is treated the same way. Whatever is left out is quoted in a warning; nothing is left out unless the rest is then proven in full. A cheque summary that repeats listed cheques is counted once |
 | A bank statement is not taken for a card | Card wording has to outnumber deposit-account wording, and rows that contradict their own words (a deposit as money out) switch the reading or raise a warning. Before this, three card terms on a bank statement reversed every sign **while still reconciling**, and the month "Apr" counted as the card term APR |
 | Exports are well-formed | 9 exporter tests; the Excel file was opened and checked with openpyxl |
 | The site works in a real browser under its security policy | `npm run check`: 72 checks in headless Chromium, including all 21 layouts with the network switched off, every control on a statement card, the free allowance, the paid path and all 72 pages |
@@ -32,7 +32,7 @@ The first job after going live is the row in bold: run 20 real statements from d
 ```bash
 cd balanceproof
 npm ci
-npm test            # generates the test statements, runs 45 tests
+npm test            # generates the test statements, runs 46 tests
 npm run build       # writes the site to dist/
 npm run serve       # http://localhost:4173/
 npm run check       # builds, then runs the browser checks (needs Playwright with Chromium)
