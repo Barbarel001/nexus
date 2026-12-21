@@ -18,7 +18,7 @@ Replace `SITE` with the live address. Post these yourself, in your own voice, an
 >
 > It handles separate debit/credit columns, section-style US statements, decimal commas, lakh grouping, dates printed once per day, multi-line descriptions, and credit card statements. It does not do OCR, so scans are out.
 >
-> How it was built: I pointed an AI coding agent at the problem and reviewed what came out. The parser is tested against 13 generated layouts. ⚠ I have since run it on N real statements from M banks; X reconciled first time.
+> How it was built: I pointed an AI coding agent at the problem and reviewed what came out. The parser is tested against 17 generated layouts. ⚠ I have since run it on N real statements from M banks; X reconciled first time.
 >
 > Free: preview, the proof, and CSV. Paid (one-time): Excel, QBO/OFX/QIF, batch.
 >

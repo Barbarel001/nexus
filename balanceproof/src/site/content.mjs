@@ -1,7 +1,7 @@
 // content.mjs — the core pages: home, pricing, privacy, terms, activate, compare.
 import { entry, tool, faq, faqLd, esc } from './layout.mjs';
 
-export const LAYOUTS = ['one signed amount column with a running balance', 'separate withdrawals and deposits columns', 'statements split into deposits, withdrawals and cheque sections', 'credit card statements with payments and purchases', 'decimal-comma amounts such as 1.234,56', 'space-grouped thousands such as 1 234,56', 'Indian lakh grouping such as 1,23,456.78', 'dates printed once per day', 'entries whose amount sits on their last line', 'newest-first transaction exports', 'monospaced core-banking printouts', 'two accounts in one PDF', 'balances marked CR and DR'];
+export const LAYOUTS = ['one signed amount column with a running balance', 'separate withdrawals and deposits columns', 'statements split into deposits, withdrawals and cheque sections', 'credit card statements with payments and purchases', 'decimal-comma amounts such as 1.234,56', 'space-grouped thousands such as 1 234,56', 'Indian lakh grouping such as 1,23,456.78', 'dates printed once per day', 'entries whose amount sits on their last line', 'newest-first transaction exports', 'monospaced core-banking printouts', 'two accounts in one PDF', 'balances marked CR and DR', 'a cheque-number column with the balance printed once per day', 'signed amounts beside a category column', 'card statements with payments and new charges in separate sections', 'card statements with a summary row of dates and totals above the table'];
 
 const buy = (cfg, which) => {
   const url = which === 'practice' ? cfg.checkout.practiceUrl : cfg.checkout.proUrl;
@@ -61,7 +61,7 @@ ${entry('Privacy', `<h2>Your statements stay on your device</h2>
 ${entry('Formats', `<h2>Files your software already imports</h2>
 <ul class="chips"><li><a href="{rel}to/csv/">CSV</a></li><li><a href="{rel}to/excel/">Excel</a></li><li><a href="{rel}to/qbo/">QuickBooks QBO</a></li><li><a href="{rel}to/ofx/">OFX</a></li><li><a href="{rel}to/qfx/">Quicken QFX</a></li><li><a href="{rel}to/qif/">QIF</a></li><li><a href="{rel}to/xero/">Xero</a></li><li><a href="{rel}to/ynab/">YNAB</a></li></ul>
 <p>The Excel file includes a reconciliation sheet showing the opening balance, money in, money out and closing balance, so the proof travels with the data.</p>`)}
-${entry('Layouts', `<h2>Thirteen statement layouts in the test suite</h2>
+${entry('Layouts', `<h2>${LAYOUTS.length} statement layouts in the test suite</h2>
 <p>Banks lay out statements in a handful of recurring ways. The parser's automated tests cover each of these, using generated sample statements:</p>
 <ul>${LAYOUTS.map((l) => `<li>${l}</li>`).join('')}</ul>
 <p class="note">It reads text-based PDFs, the kind you download from online banking. Scanned or photographed statements need OCR, which this version does not include.</p>
