@@ -82,6 +82,23 @@ test('text delivered one character at a time is put back together', async () => 
   }
 });
 
+test('the result does not depend on scale, order, position or sub-point jitter', async () => {
+  const lcg = (seed) => { let v = seed >>> 0; return () => (v = (Math.imul(v, 1664525) + 1013904223) >>> 0) / 4294967296; };
+  const scaled = (k) => (pages) => pages.map((p) => ({ width: p.width * k, height: p.height * k, items: p.items.map((i) => ({ ...i, x: i.x * k, y: i.y * k, w: i.w * k, h: i.h * k })) }));
+  const jitter = (axis, amp, seed) => (pages) => { const r = lcg(seed); return pages.map((p) => ({ ...p, items: p.items.map((i) => ({ ...i, [axis]: i[axis] + (r() - 0.5) * 2 * amp })) })); };
+  const variants = {
+    'printed at 60% size': scaled(0.6), 'printed at 170% size': scaled(1.7),
+    'moved on the page': (pages) => pages.map((p) => ({ width: p.width + 80, height: p.height + 60, items: p.items.map((i) => ({ ...i, x: i.x + 40, y: i.y + 30 })) })),
+    'text in a different order': (pages) => { const r = lcg(11); return pages.map((p) => ({ ...p, items: p.items.map((i) => [r(), i]).sort((a, b) => a[0] - b[0]).map((x) => x[1]) })); },
+    'baselines off by up to 0.6pt': jitter('y', 0.6, 307),
+    'cells off sideways by up to 1pt': jitter('x', 1, 57), 'cells off sideways by up to 1pt, again': jitter('x', 1, 399),
+  };
+  for (const name of names) {
+    const pages = await loadPages(path.join(dir, `${name}.pdf`)), base = parseStatement(pages);
+    for (const [what, change] of Object.entries(variants)) sameResult(parseStatement(change(pages)), base, `${name}: ${what}`);
+  }
+});
+
 // ---- the scrambled copy used for bug reports
 test('a scrambled copy gives the same result for every layout', async () => {
   for (const name of names) {

@@ -10,7 +10,8 @@ This folder is self-contained. It shares nothing with the Nexus Python app in th
 
 | Claim | Evidence |
 |---|---|
-| Parser handles 20 statement layouts | 20 layout tests on generated statements, 906 transactions, all exact (`npm test`, 37 tests in all) |
+| Parser handles 20 statement layouts | 20 layout tests on generated statements, 906 transactions, all exact (`npm test`, 38 tests in all) |
+| The result does not hinge on exact positions | Every layout gives the identical result when printed at 60% or 170% size, moved on the page, delivered in a different order, with baselines off by 0.6pt or cells off sideways by 1pt, with text drawn twice, and with text delivered one character at a time |
 | Exports are well-formed | 9 exporter tests; the Excel file was opened and checked with openpyxl |
 | The site works in a real browser under its security policy | `npm run check`: 71 checks in headless Chromium, including all 20 layouts with the network switched off, every control on a statement card, the free allowance, the paid path and all 72 pages |
 | Password-protected PDFs open | Tested in Node and in the browser with an AES-256 sample. This was **broken in the browser** until the test was written: the form redrew itself and threw the password away |
@@ -29,7 +30,7 @@ The first job after going live is the row in bold: run 20 real statements from d
 ```bash
 cd balanceproof
 npm ci
-npm test            # generates the test statements, runs 37 tests
+npm test            # generates the test statements, runs 38 tests
 npm run build       # writes the site to dist/
 npm run serve       # http://localhost:4173/
 npm run check       # browser checks (needs Playwright with Chromium)

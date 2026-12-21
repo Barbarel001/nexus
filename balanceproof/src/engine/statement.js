@@ -59,10 +59,10 @@ function annotate(ln, ctx) {
       const nx = ws[j + 1], pv = ws[i - 1];
       const mk = nx && nx.x0 - ws[j].x1 < 1.5 * ln.h ? /^(CR|DR|Cr|Dr|cr|dr)$/.test(nx.str) ? nx.str.toUpperCase() : /^[-−–]$/.test(nx.str) ? '-' : nx.str === '+' ? '+' : ctx.style === 'comma' && /^[SH]$/.test(nx.str) ? nx.str : null : null;
       if (mk && !t.sign && !t.marker) {
-        if (mk === '-') t.sign = -1; else if (mk === '+') t.sign = 1; else t.marker = mk;
+        if (mk === '-') { t.sign = -1; t.signTok = true; } else if (mk === '+') { t.sign = 1; t.signTok = true; } else t.marker = mk;
         ln.used[j + 1] = 3; t.x1m = nx.x1; j++;
       } else if (pv && ln.used[i - 1] === 0 && /^[-−–+]$/.test(pv.str) && ws[i].x0 - pv.x1 < 0.8 * ln.h && !t.sign) {
-        t.sign = pv.str === '+' ? 1 : -1; ln.used[i - 1] = 3;
+        t.sign = pv.str === '+' ? 1 : -1; t.signTok = true; ln.used[i - 1] = 3;
       }
       if (pv && ln.used[i - 1] === 0 && CUR_WORD.test(pv.str)) ln.used[i - 1] = 3;
       ln.amts.push(t);
@@ -116,8 +116,12 @@ function summaryAcross(lines) {
     };
     const a = under(open), b = under(close);
     if (!a || !b || a === b) continue;
+    // "1,204.33 - 1,204.33 + 876.45 = 876.45": the signs standing between the boxes are sums being done, not the sign of a balance
+    const lone = V.words.filter((w) => /^[-−–+=]$/.test(w.str));
+    const sums = lone.length >= 2 || lone.some((w) => w.str === '=');
+    const value = (x) => (sums && x.signTok ? Math.abs(signedBal(x)) : signedBal(x));
     L.kind = 'total';
-    V.kind = 'bal'; V.bals = [{ type: 'open', cents: signedBal(a) }, { type: 'close', cents: signedBal(b) }];
+    V.kind = 'bal'; V.bals = [{ type: 'open', cents: value(a) }, { type: 'close', cents: value(b) }];
   }
 }
 
@@ -356,7 +360,10 @@ function extractItems(lines, table, ctx) {
   // Secondary date columns (value date, posting date in the middle of a row).
   const dc = {}; let nDated = 0;
   for (const ln of lines) if (ln.kind === 'text' && ln.lead) { nDated++; for (const dt of ln.dates) if (dt !== ln.lead && dt !== ln.date2) { const k = Math.round(dt.x0 / 8); dc[k] = (dc[k] || 0) + 1; } }
-  const dateCols = new Set(Object.keys(dc).filter((k) => dc[k] >= Math.max(2, 0.5 * nDated)).map(Number));
+  // A column of dates is rarely pixel-exact (right-aligned dates of different widths start at different places), so a
+  // bucket counts together with its two neighbours.
+  const around = (k) => (dc[k - 1] || 0) + (dc[k] || 0) + (dc[k + 1] || 0);
+  const dateCols = new Set(Object.keys(dc).map(Number).filter((k) => around(k) >= Math.max(2, 0.5 * nDated)));
   // Style: does the amount sit on the LAST line of a multi-line entry?
   let p1 = 0, p2 = 0;
   lines.forEach((ln, i) => {
@@ -387,7 +394,7 @@ function extractItems(lines, table, ctx) {
   const takeRef = (t, words) => {
     if (!refs.length) return words;
     const keep = [], ref = [];
-    for (const w of words) (refs.some(([a, b]) => w.x0 >= a && w.x1 <= b) && /^[A-Za-z0-9][A-Za-z0-9\-\/.]{3,}$/.test(w.str) && (w.str.match(/\d/g) || []).length >= 3 ? ref : keep).push(w);
+    for (const w of words) (refs.some(([a, b]) => Math.min(w.x1, b) - Math.max(w.x0, a) >= 0.6 * (w.x1 - w.x0)) && /^[A-Za-z0-9][A-Za-z0-9\-\/.]{3,}$/.test(w.str) && (w.str.match(/\d/g) || []).length >= 3 ? ref : keep).push(w);
     if (ref.length) t.ref = ref.map((w) => w.str).join(' ');
     return keep;
   };
