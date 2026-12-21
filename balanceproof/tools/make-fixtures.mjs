@@ -1077,6 +1077,37 @@ const gens = {
     });
     await d.save('debit_credit_empty_cr', truthOf(tx, { opening: open, closing: bal, status: 'reconciled' }));
   },
+  // 31. The description starts on the line above its row: the cells are set against the bottom of the row, so the
+  //     first line of a two-line description stands above the date and the amounts, nearer to them than to the row
+  //     before. A quarter of the rows have one line only.
+  async desc_above_row() {
+    const open = 100000, tx = makeTxns(3101, 30, '2026-07-01', 30, open, 0);
+    const d = await Doc.make('Helvetica', 9);
+    const usd = (c) => (c < 0 ? '$-' : '$') + US(c);
+    const kinds = { in: ['Direct Deposit', 'Mobile Deposit', 'Wire Transfer In'], out: ['Bill Payment', 'ATM Withdrawal', 'Card Purchase', 'Check No. 3804'] };
+    d.onPage = (dd) => { dd.t('FINCH STREET BANK', 42, { y: 66, bold: true, size: 13 }); dd.t(`Page ${dd.pages}`, 570, { y: 66, right: true, size: 7 }); dd.y = 96; };
+    d.onPage(d);
+    d.t('Account Name:', 258); d.t('SAMPLE HOLDER', 393); d.nl(1.6);
+    d.t('Account Number:', 258); d.t('9999999999', 393); d.nl(1.6);
+    d.t('Statement Period:', 258); d.t('07/01/2026 to 07/31/2026', 393); d.nl(4);
+    d.t('ACCOUNT SUMMARY', 42, { bold: true }); d.nl(2.2);
+    const inn = tx.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0), out = -tx.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0);
+    for (const [label, v] of [['Beginning balance:', usd(open)], ['Total money in:', usd(inn)], ['Total money out:', usd(out)], ['Ending balance:', usd(tx.at(-1).bal)]]) { d.t(label, 42); d.t(v, 250, { right: true }); d.nl(1.6); }
+    d.nl(2);
+    const head = () => { d.t('DATE', 42, { bold: true }); d.t('DESCRIPTION', 107, { bold: true }); d.t('WITHDRAWAL', 311, { bold: true }); d.t('DEPOSIT', 418, { bold: true }); d.t('BALANCE', 521, { bold: true }); d.y += 28; };
+    head();
+    const truth = [];
+    tx.forEach((t, i) => {
+      if (d.y > 700) { d.newPage(); head(); }
+      const first = i % 4 === 3 ? null : (t.amount > 0 ? kinds.in : kinds.out)[i % (t.amount > 0 ? 3 : 4)];
+      if (first) d.t(first, 107);
+      d.y += 12;
+      d.t(D.mmddyyyy(t.date), 42); d.t(t.lines[0], 107); d.t(usd(t.amount), t.amount < 0 ? 375 : 455, { right: true }); d.t(usd(t.bal), 565, { right: true });
+      d.y += 28;
+      truth.push({ date: t.date, amount: t.amount, desc: first ? `${first} ${t.lines[0]}` : t.lines[0] });
+    });
+    await d.save('desc_above_row', truthOf(truth, { opening: open, closing: tx.at(-1).bal, status: 'reconciled' }));
+  },
 };
 
 const only = process.argv[3];

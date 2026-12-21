@@ -516,6 +516,31 @@ function extractItems(lines, table, ctx) {
   });
   const amountLast = p2 >= 2 && p2 >= 0.12 * (p1 + p2);
 
+  // Does a description start on the line ABOVE its row? Where cells are set against the bottom of the row (or centred),
+  // the first line of a wrapped description stands above the date and the amounts. Spacing alone says so: such a line
+  // sits clearly nearer to the dated row beneath it than to whatever is above it. It has to hold for most rows of the
+  // statement, because a sub-heading before the first row of a table looks the same once.
+  const caps = new Map(), capLine = new Set();
+  if (!amountLast) {
+    let dated = 0;
+    lines.forEach((ln, i) => {
+      if (ln.kind !== 'text' || !ln.lead || ln.blocks.length || !rowValues(ln, cols).any) return;
+      dated++;
+      const own = []; let low = ln, top = false;
+      for (let j = i - 1; j >= 0 && own.length < 3 && !top; j--) {
+        const u = lines[j];
+        if (u.page !== ln.page || u.kind !== 'text' || u.lead || u.amts.length || u.dates.length) break;
+        const g2 = low.y - u.y, up = lines[j - 1], g1 = up && up.page === u.page ? u.y - up.y : Infinity;
+        if (g2 > 1.9 * Math.max(u.h, low.h)) break;
+        own.unshift(u); low = u;
+        top = g2 <= 0.7 * g1;      // the block starts here: the line above is clearly farther away
+      }
+      if (top) caps.set(i, own);
+    });
+    if (caps.size >= 3 && caps.size >= 0.5 * dated) for (const own of caps.values()) for (const u of own) capLine.add(u.idx);
+    else caps.clear();
+  }
+
   // Dated lines above the first real table header that carry no words are summary-box values, not transactions.
   const firstHeader = lines.find((l) => l.kind === 'header' && l.hasRows);
   const items = [];
@@ -589,7 +614,7 @@ function extractItems(lines, table, ctx) {
     if (ln.lead) sinceHead++;
     if (ln.lead) {
       lastDate = ln.lead; dateHeading = heading; dateSec = ln.sec; apart = ln.stray || ln.sec === 'skip' || ln.sec === 'pending' ? { stray: true } : {};
-      const words = descWords(ln, vals.usedAmts, dateCols);
+      const words = [...(caps.get(ln.idx) || []).flatMap((u) => descWords(u, [], dateCols)), ...descWords(ln, vals.usedAmts, dateCols)];
       if (vals.any) {
         const hasText = words.some((w) => /[A-Za-zÀ-ÿ]/.test(w.str));
         if (!hasText && (ln.sec === 'skip' || (firstHeader && ln.idx < firstHeader.idx))) { cur = null; pend = null; lastLine = ln; continue; }
@@ -638,6 +663,7 @@ function extractItems(lines, table, ctx) {
     }
     // "*** FINANCE CHARGE ***", "------ END ------": a line ruled off with asterisks or dashes belongs to no row
     if (RULED.test(ln.text.trim())) { cur = null; pend = null; lastLine = ln; continue; }
+    if (capLine.has(ln.idx)) { cur = null; lastLine = ln; continue; }   // the first line of the row beneath (see caps)
     // text-only line: continuation or the start of an amount-last block
     const words = descWords(ln, [], dateCols);
     if (!words.length) { lastLine = ln; continue; }
