@@ -91,6 +91,36 @@ function annotate(ln, ctx) {
 
 const lastMatchIndex = (re, s) => { let idx = -1, m; const g = new RegExp(re.source, 'g'); while ((m = g.exec(s))) { idx = m.index; if (m[0] === '') g.lastIndex++; } return idx; };
 
+// A summary printed across the page: one line of labels ("Previous balance ... New balance") with the figures on the line
+// below. Each label takes the figure printed under it. Nothing is taken unless both labels find a clear figure of their own,
+// because a wrong opening or closing balance would turn a correct statement red.
+function summaryAcross(lines) {
+  for (let i = 0; i + 1 < lines.length; i++) {
+    const L = lines[i], V = lines[i + 1];
+    if (L.amts.length || L.lead || L.kind === 'footer' || L.words.length < 4) continue;
+    if (V.page !== L.page || V.kind === 'bal' || V.kind === 'footer' || V.lead || V.amts.length < 2 || V.y - L.y > 3 * Math.max(L.h, V.h) + 4) continue;
+    const starts = []; let text = '';
+    for (const w of L.words) { starts.push(text.length); text += norm(w.str) + ' '; }
+    const span = (re) => {
+      const m = re.exec(text); if (!m) return null;
+      let k0 = 0, k1 = 0;
+      starts.forEach((st, k) => { if (st <= m.index) k0 = k; if (st < m.index + m[0].length) k1 = k; });
+      return { k0, k1, x0: L.words[k0].x0, x1: L.words[k1].x1 };
+    };
+    const open = span(BAL_OPEN), close = span(BAL_CLOSE);
+    if (!open || !close || !(open.k1 < close.k0 || close.k1 < open.k0)) continue;
+    const under = (lab) => {
+      const c = (lab.x0 + lab.x1) / 2;
+      const ranked = V.amts.map((a) => ({ a, gap: Math.max(0, a.x0 - lab.x1, lab.x0 - a.x1), d: Math.abs((a.x0 + a.x1) / 2 - c) })).sort((p, q) => p.d - q.d);
+      return ranked[0].gap <= 12 && ranked[0].d < 0.6 * ranked[1].d ? ranked[0].a : null;
+    };
+    const a = under(open), b = under(close);
+    if (!a || !b || a === b) continue;
+    L.kind = 'total';
+    V.kind = 'bal'; V.bals = [{ type: 'open', cents: signedBal(a) }, { type: 'close', cents: signedBal(b) }];
+  }
+}
+
 function classify(ln, geo) {
   const text = norm(ln.text);
   ln.ntext = text;
@@ -361,9 +391,10 @@ function extractItems(lines, table, ctx) {
     if (ref.length) t.ref = ref.map((w) => w.str).join(' ');
     return keep;
   };
+  let heading = '', dateHeading = '';   // the heading in force, and the heading under which the last dated row was seen
   for (const ln of lines) {
     if (ln.kind === 'header' && ln.scope) { labels = ln.scope.labels; refs = ln.scope.refs; }
-    else if (ln.kind === 'section') { labels = table.labels; refs = []; }
+    else if (ln.kind === 'section') { labels = table.labels; refs = []; heading = ln.ntext.replace(/[-–—(]*\s*(continued|cont'?d)\)?/g, '').trim(); }
     if (ln.kind === 'bal') {
       for (const b of ln.bals) items.push({ type: 'anchor', kind: b.type, bal: b.cents, page: ln.page, y: ln.y, date: ln.lead || null });
       cur = null; pend = null; if (ln.lead) lastDate = ln.lead; lastLine = ln; continue;
@@ -384,7 +415,7 @@ function extractItems(lines, table, ctx) {
 
     const vals = rowValues(ln, cols, labels);
     if (ln.lead) {
-      lastDate = ln.lead;
+      lastDate = ln.lead; dateHeading = heading;
       const words = descWords(ln, vals.usedAmts, dateCols);
       if (vals.any) {
         const hasText = words.some((w) => /[A-Za-zÀ-ÿ]/.test(w.str));
@@ -409,8 +440,11 @@ function extractItems(lines, table, ctx) {
         const t = push(pend.first, pend.date, vals, [...pend.words, ...words]);
         t.lines = pend.n + 1; t.lastLn = ln;
       } else if (words.length || amountLast) {
-        const t = push(ln, lastDate, vals, words, { inherited: true });
-        t.lastLn = ln;
+        // No dated row has been seen under this heading (an interest charge listed on its own): the row has no date to inherit,
+        // so it is dated at the end of the statement later on. A line of 0.00 with no date is not a transaction at all.
+        const own = dateHeading === heading;
+        const zero = vals.usedAmts.length > 0 && vals.usedAmts.every((a) => a.cents === 0);
+        if (own || !zero) { const t = push(ln, own ? lastDate : null, vals, words, own ? { inherited: true } : { undated: true }); t.lastLn = ln; }
       }
       pend = null; lastLine = ln; continue;
     }
@@ -425,8 +459,12 @@ function extractItems(lines, table, ctx) {
       else if (lastDate && lastLine && near(lastLine, ln) && (cur || pend)) { pend = { ln, date: lastDate, words: [...words], first: ln, last: ln, n: 1, inherited: true }; }
       else pend = null;
       cur = null;
-    } else if (cur && cur.lines < 7 && near(cur.lastLn, ln) && ln.x0 >= cur.descX0 - 6 && ln.x0 < cur.descX0 + 0.45 * ln.pageWidth) {
-      cur.parts.push(words.map((w) => w.str).join(' ')); cur.lines++; cur.lastLn = ln;
+    } else if (cur && cur.lines < 7 && near(cur.lastLn, ln)) {
+      // a continuation line may carry something under the date (the time of day): that is not part of the description
+      const k = words.findIndex((w) => w.x0 >= cur.descX0 - 6);
+      const cw = k > 0 && words.slice(0, k).every((w) => w.x1 < cur.descX0 && /^\d{1,2}[:.]\d{2}([:.]\d{2})?$|^[ap]\.?m\.?$/i.test(w.str)) ? words.slice(k) : words;
+      if (cw[0].x0 >= cur.descX0 - 6 && cw[0].x0 < cur.descX0 + 0.45 * ln.pageWidth) { cur.parts.push(cw.map((w) => w.str).join(' ')); cur.lines++; cur.lastLn = ln; }
+      else cur = null;
     } else cur = null;
     lastLine = ln;
   }
@@ -479,7 +517,7 @@ function extractPeriod(lines, order) {
       const a = ln.dates[0], y = a.m > ln.dates[1].m ? ln.dates[1].y - 1 : ln.dates[1].y;
       if (validYMD(y, a.m, a.d)) { period = { periodStart: iso(y, a.m, a.d), periodEnd: fd[0] }; return; }
     }
-    if (fd.length >= 2 && fd[0] < fd[1] && isoToDays(fd[1]) - isoToDays(fd[0]) <= 400 && (ln.kind !== 'text' || !ln.lead || /\b(through|thru|to|period|bis|au|al|a|from|-|–|—)\b/i.test(ln.text))) {
+    if (fd.length >= 2 && fd[0] < fd[1] && isoToDays(fd[1]) - isoToDays(fd[0]) <= 400 && (ln.kind !== 'text' || !ln.lead || /\b(through|thru|to|period|bis|au|al|a|from)\b|[-–—]/i.test(ln.text))) {
       if (!ln.lead || ln.amts.length === 0 || /period|through|statement|from/i.test(ln.text)) period = { periodStart: fd[0], periodEnd: fd[1] };
     }
   });
@@ -505,6 +543,8 @@ function resolveDates(items, meta, order) {
     if (!validYMD(y, mon, day)) { it.iso = null; unresolved++; continue; }
     it.iso = iso(y, mon, day);
   }
+  const lastIso = items.reduce((m, it) => (it.iso && (!m || it.iso > m) ? it.iso : m), null);
+  for (const it of items) if (it.type === 'txn' && it.undated) { it.iso = meta.periodEnd || lastIso; it.dateInferred = true; }
   return unresolved;
 }
 
@@ -525,6 +565,7 @@ export function parseStatement(pages, opts = {}) {
   const dx = lines.filter((l) => l.lead && l.words[l.lead.wi + l.lead.len]).map((l) => l.words[(l.date2 || l.lead).wi + (l.date2 || l.lead).len]).filter(Boolean).map((w) => w.x0).sort((a, b) => a - b);
   const geo = { descX: dx.length >= 3 ? dx[Math.floor(dx.length / 2)] : null };
   for (const ln of lines) classify(ln, geo);
+  summaryAcross(lines);
   const kind = detectKind(lines, opts);
   const order = detectDateOrder(lines, {}, opts, ctx);
   const meta = { kind, numberStyle: style, dateOrder: order, pages: pages.length, ...extractPeriod(lines, order) };
