@@ -6,7 +6,7 @@ const ps = (a) => a.sign || (a.marker === 'CR' || a.marker === 'H' ? 1 : a.marke
 const sb = (a) => (ps(a) < 0 ? -a.cents : a.cents);
 
 // First guess at a row's sign, with a cost for overturning it (higher = stronger evidence).
-function hint(t, kind, guessDC) {
+export function hint(t, kind, guessDC) {
   const v = t.vals;
   if (t.forced) return { abs: v.amount.cents, sign: t.forced, cost: 6 };
   let d = v.debit, c = v.credit;
