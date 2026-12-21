@@ -36,6 +36,7 @@ What would change that: a channel with far higher value per customer. The realis
 - Do not claim it works with a named bank until you have converted a real statement from that bank. The site says "drop it in and the proof tells you" for this reason.
 - Do not call it AI. The buyers' fear is an AI silently changing a number. The pitch is the opposite: exact text, checked arithmetic.
 - Do not claim "bank-grade security". The honest claim is stronger: the file never leaves the device, and anyone can verify that by going offline.
+- Do not claim it is the only converter that checks balances. It is not: a search of the npm registry on 21 December 2026 found other tools advertising "balance-verified" output and "balance reconciliation", and at least one that also runs on the user's own computer. What can be said truthfully is narrower: the proof is on screen for every row, it reacts when a number is edited, and it travels into the Excel file.
 
 **Against each alternative:**
 - Upload services (monthly, per page): no upload, no subscription, and a proof.
@@ -86,6 +87,8 @@ The site ships 72 pages built for specific queries: one per bank, one per export
 |---|---|
 | Real statements fail more often than the tests suggest | Week 1. The app already fails loudly: a red stamp, never a silent wrong file |
 | Chatbots keep getting better at this | Sell the proof and the privacy, which a chatbot upload cannot offer |
+| Other converters already check balances, so the proof alone is not a moat | Compete on the combination (nothing uploaded, one payment, proof shown per row) and on being found: the bank and format pages and the guides are the real asset |
+| Real layouts keep failing | Each failure becomes a test through the "Report it" link. Budget an hour per new bank layout in the first month |
 | The Pro lock is bypassed | Accepted. See the README |
 | A bank objects to its name on a page | The pages are descriptive and carry a non-affiliation notice. Remove a page on request |
 | Refund abuse | 14-day refunds through the payment provider. Keep the rate under watch, change nothing until it is a pattern |
