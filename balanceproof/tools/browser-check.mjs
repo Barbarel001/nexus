@@ -45,6 +45,20 @@ try {
   ok(await page.locator('#bp-modal[open]').isVisible(), 'pro lock: Excel export opens the upgrade dialog on the free tier');
   await page.locator('#bp-modal form button').click();
 
+  // 2b. the free allowance: three statements a day, then the upgrade dialog; a statement already exported stays free
+  await page.locator('[data-act="remove"]').first().click();
+  await page.evaluate(() => localStorage.clear());
+  const four = ['us_signed', 'us_3col', 'card', 'de_comma'].map((f) => path.join(root, 'test/fixtures', `${f}.pdf`));
+  await page.locator('#bp-file').setInputFiles(four);
+  await page.waitForFunction(() => document.querySelectorAll('.bp-doc .bp-stamp').length >= 4, null, { timeout: 30000 });
+  for (let i = 0; i < 3; i++) await Promise.all([page.waitForEvent('download'), page.locator('.bp-doc').nth(i).locator('[data-format="csv"]').click()]);
+  await page.locator('.bp-doc').nth(3).locator('[data-format="csv"]').click();
+  const blocked = await page.locator('#bp-modal[open]').isVisible();
+  await page.locator('#bp-modal form button').click();
+  const [again] = await Promise.all([page.waitForEvent('download'), page.locator('.bp-doc').nth(0).locator('[data-format="csv"]').click()]);
+  ok(blocked && !!again, 'free tier: the fourth statement of the day asks for Pro, earlier ones can be downloaded again');
+  for (let i = 0; i < 3; i++) await page.locator('[data-act="remove"]').first().click();
+
   // 3. every fixture layout, read from disk like a user's own files, with the network switched off
   await page.locator('[data-act="remove"]').first().click();
   await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => e.name.includes('pdf.worker')));
@@ -70,6 +84,47 @@ try {
   ok(/Does not reconcile/i.test(await first.locator('.bp-stamp').first().innerText()), 'proof: a wrong amount turns the stamp red');
   await first.locator('td.am').first().click(); await first.locator('td.am input').fill(before); await first.locator('td.am input').press('Enter');
   ok(/Reconciled|Verified/i.test(await first.locator('.bp-stamp').first().innerText()), 'proof: repairing it turns the stamp green again');
+
+  // 4a. every control on a statement card does what it says (each one redraws the card, which is where bugs hide)
+  const green = async () => /Reconciled|Verified/i.test(await first.locator('.bp-stamp').first().innerText());
+  const red = async () => /Does not reconcile/i.test(await first.locator('.bp-stamp').first().innerText());
+  const nRows = await first.locator('tbody tr').count();
+  await first.locator('[data-act="flipall"]').click(); const flipped = await red();
+  await first.locator('[data-act="flipall"]').click();
+  ok(flipped && await green(), 'controls: flipping every sign breaks the proof, flipping back restores it');
+  await first.locator('[data-act="flip"]').first().click(); const one = await red();
+  await first.locator('[data-act="flip"]').first().click();
+  ok(one && await green(), 'controls: flipping one row is caught and can be undone');
+  const closing = (await first.locator('[data-act="bal"][data-field="closing"]').innerText()).replace(/,/g, '');
+  await first.locator('[data-act="bal"][data-field="closing"]').click(); await first.locator('.bp-eq input').fill('1.00'); await first.locator('.bp-eq input').press('Enter');
+  const wrongClose = await red();
+  await first.locator('[data-act="bal"][data-field="closing"]').click(); await first.locator('.bp-eq input').fill(closing); await first.locator('.bp-eq input').press('Enter');
+  ok(wrongClose && await green(), 'controls: a corrected closing balance is used by the proof');
+  await first.locator('td.ds').first().click(); await first.locator('td.ds input').fill('EDITED DESCRIPTION'); await first.locator('td.ds input').press('Enter');
+  ok((await first.locator('td.ds').first().innerText()) === 'EDITED DESCRIPTION' && await green(), 'controls: a description can be edited without disturbing the proof');
+  await first.locator('[data-act="del"]').first().click();
+  const afterDel = await first.locator('tbody tr').count(), delRed = await red();
+  await first.locator('[data-act="addrow"]').click();
+  ok(afterDel === nRows - 1 && delRed && (await first.locator('tbody tr').count()) === nRows, 'controls: deleting a row is caught, and a row can be added');
+  await first.locator('select[data-opt="kind"]').selectOption('card'); const asCard = await first.locator('.bp-eq').first().innerText();
+  await first.locator('select[data-opt="kind"]').selectOption('auto');      // re-reading the statement also discards the edits above
+  ok(/previous balance/i.test(asCard) && await green() && (await first.locator('tbody tr').count()) === nRows, 'controls: the statement type can be switched and switched back');
+  await first.locator('select[data-opt="dateOrder"]').selectOption('dmy'); await first.locator('select[data-opt="dateOrder"]').selectOption('auto');
+  await first.locator('input[data-act="filter"]').check(); const hidden = await first.locator('tbody tr').count();
+  await first.locator('input[data-act="filter"]').uncheck();
+  ok(hidden === 0 && (await first.locator('tbody tr').count()) === nRows && await green(), 'controls: date order and the unproven-rows filter work');
+
+  // 4b. a password-protected statement: asks for the password, rejects a wrong one, opens with the right one
+  const before4b = await page.locator('.bp-doc').count();
+  await page.locator('#bp-file').setInputFiles(path.join(root, 'test/assets/protected-sample.pdf'));
+  const locked = page.locator('.bp-doc').nth(before4b);
+  await locked.locator('input[type=password]').waitFor({ timeout: 20000 });
+  await locked.locator('input[type=password]').fill('wrong'); await locked.locator('form button').click();
+  await locked.locator('text=That password did not work').waitFor({ timeout: 20000 });
+  await locked.locator('input[type=password]').fill('demo-1234'); await locked.locator('form button').click();
+  await locked.locator('.bp-stamp').waitFor({ timeout: 20000 });
+  ok(/Reconciled/i.test(await locked.locator('.bp-stamp').first().innerText()) && (await locked.locator('tbody tr').count()) === 60, 'password: a protected PDF is refused with a wrong password and converts with the right one');
+  await locked.locator('[data-act="remove"]').click();
 
   // 5. Pro: every format downloads, and the combined file too
   await page.evaluate(() => localStorage.setItem('bp.license', JSON.stringify({ status: 'active' })));

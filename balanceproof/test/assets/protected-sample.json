@@ -1,0 +1,307 @@
+{
+ "transactions": [
+  {
+   "date": "2026-01-02",
+   "amount": -31200,
+   "description": "SQ *CORNER BAKERY 4 U"
+  },
+  {
+   "date": "2026-01-02",
+   "amount": -8589,
+   "description": "AMAZON MKTPLACE PMTS AMZN.COM/BILL WA"
+  },
+  {
+   "date": "2026-01-03",
+   "amount": 159463,
+   "description": "INTEREST PAYMENT"
+  },
+  {
+   "date": "2026-01-03",
+   "amount": -36743,
+   "description": "AMAZON MKTPLACE PMTS AMZN.COM/BILL WA"
+  },
+  {
+   "date": "2026-01-03",
+   "amount": -35907,
+   "description": "ONLINE TRANSFER TO SAV ...4821"
+  },
+  {
+   "date": "2026-01-03",
+   "amount": -9166,
+   "description": "SQ *CORNER BAKERY 4 U"
+  },
+  {
+   "date": "2026-01-03",
+   "amount": 105975,
+   "description": "MOBILE CHECK DEPOSIT"
+  },
+  {
+   "date": "2026-01-03",
+   "amount": -2429,
+   "description": "ACH DEBIT WEB COMCAST CABLE 8771234567 REF 00112233445566"
+  },
+  {
+   "date": "2026-01-04",
+   "amount": -27172,
+   "description": "CHECKCARD 0113 TRADER JOE S #552"
+  },
+  {
+   "date": "2026-01-04",
+   "amount": -31135,
+   "description": "ACH DEBIT WEB COMCAST CABLE 8771234567 REF 00112233445566"
+  },
+  {
+   "date": "2026-01-05",
+   "amount": -12100,
+   "description": "ACH DEBIT WEB COMCAST CABLE 8771234567 REF 00112233445566"
+  },
+  {
+   "date": "2026-01-05",
+   "amount": 145559,
+   "description": "DEPOSIT ID NUMBER 882113"
+  },
+  {
+   "date": "2026-01-05",
+   "amount": 201602,
+   "description": "PAYROLL ACME CORP PPD ID: 9111111101"
+  },
+  {
+   "date": "2026-01-05",
+   "amount": 77378,
+   "description": "IRS TREAS 310 TAX REF"
+  },
+  {
+   "date": "2026-01-05",
+   "amount": -21133,
+   "description": "ACH DEBIT WEB COMCAST CABLE 8771234567 REF 00112233445566"
+  },
+  {
+   "date": "2026-01-06",
+   "amount": 113783,
+   "description": "INTEREST PAYMENT"
+  },
+  {
+   "date": "2026-01-06",
+   "amount": -15956,
+   "description": "FOREIGN TRANSACTION USD 12.50 @ 1.0000"
+  },
+  {
+   "date": "2026-01-06",
+   "amount": -6878,
+   "description": "CITY OF SEATTLE UTILITIES 2,145 KWH"
+  },
+  {
+   "date": "2026-01-06",
+   "amount": -25600,
+   "description": "SHELL OIL 57444212300"
+  },
+  {
+   "date": "2026-01-06",
+   "amount": 228951,
+   "description": "PAYROLL ACME CORP PPD ID: 9111111101"
+  },
+  {
+   "date": "2026-01-06",
+   "amount": -30071,
+   "description": "FOREIGN TRANSACTION USD 12.50 @ 1.0000"
+  },
+  {
+   "date": "2026-01-07",
+   "amount": -29013,
+   "description": "MONTHLY SERVICE FEE"
+  },
+  {
+   "date": "2026-01-07",
+   "amount": -15908,
+   "description": "CITY OF SEATTLE UTILITIES 2,145 KWH"
+  },
+  {
+   "date": "2026-01-08",
+   "amount": 234400,
+   "description": "MOBILE CHECK DEPOSIT"
+  },
+  {
+   "date": "2026-01-08",
+   "amount": 124667,
+   "description": "DEPOSIT ID NUMBER 882113"
+  },
+  {
+   "date": "2026-01-08",
+   "amount": -23406,
+   "description": "AMAZON MKTPLACE PMTS AMZN.COM/BILL WA"
+  },
+  {
+   "date": "2026-01-08",
+   "amount": -29076,
+   "description": "SHELL OIL 57444212300"
+  },
+  {
+   "date": "2026-01-09",
+   "amount": -34071,
+   "description": "WIRE TRANSFER FEE"
+  },
+  {
+   "date": "2026-01-09",
+   "amount": 124893,
+   "description": "IRS TREAS 310 TAX REF"
+  },
+  {
+   "date": "2026-01-09",
+   "amount": -35000,
+   "description": "BILL PAYMENT PUGET SOUND ENERGY"
+  },
+  {
+   "date": "2026-01-09",
+   "amount": -1306,
+   "description": "ATM WITHDRAWAL 004521 01/14 123 MAIN ST"
+  },
+  {
+   "date": "2026-01-09",
+   "amount": -32700,
+   "description": "AMAZON MKTPLACE PMTS AMZN.COM/BILL WA"
+  },
+  {
+   "date": "2026-01-09",
+   "amount": -14609,
+   "description": "ZELLE PAYMENT TO JOHN SMITH 18234991822"
+  },
+  {
+   "date": "2026-01-10",
+   "amount": -26339,
+   "description": "STARBUCKS STORE 05412 SEATTLE WA"
+  },
+  {
+   "date": "2026-01-10",
+   "amount": 140269,
+   "description": "INTEREST PAYMENT"
+  },
+  {
+   "date": "2026-01-10",
+   "amount": -29595,
+   "description": "WIRE TRANSFER FEE"
+  },
+  {
+   "date": "2026-01-10",
+   "amount": -31270,
+   "description": "SHELL OIL 57444212300"
+  },
+  {
+   "date": "2026-01-11",
+   "amount": -19900,
+   "description": "STARBUCKS STORE 05412 SEATTLE WA"
+  },
+  {
+   "date": "2026-01-11",
+   "amount": -20506,
+   "description": "APPLE.COM/BILL 866-712-7753"
+  },
+  {
+   "date": "2026-01-11",
+   "amount": -41188,
+   "description": "AMAZON MKTPLACE PMTS AMZN.COM/BILL WA"
+  },
+  {
+   "date": "2026-01-12",
+   "amount": 234841,
+   "description": "DEPOSIT ID NUMBER 882113"
+  },
+  {
+   "date": "2026-01-12",
+   "amount": -17053,
+   "description": "UBER *TRIP HELP.UBER.COM"
+  },
+  {
+   "date": "2026-01-12",
+   "amount": -30218,
+   "description": "ATM WITHDRAWAL 004521 01/14 123 MAIN ST"
+  },
+  {
+   "date": "2026-01-12",
+   "amount": -22501,
+   "description": "CHECKCARD 0113 TRADER JOE S #552"
+  },
+  {
+   "date": "2026-01-12",
+   "amount": -17649,
+   "description": "AMAZON MKTPLACE PMTS AMZN.COM/BILL WA"
+  },
+  {
+   "date": "2026-01-12",
+   "amount": -1523,
+   "description": "ACH DEBIT WEB COMCAST CABLE 8771234567 REF 00112233445566"
+  },
+  {
+   "date": "2026-01-13",
+   "amount": 272540,
+   "description": "DEPOSIT ID NUMBER 882113"
+  },
+  {
+   "date": "2026-01-13",
+   "amount": -778,
+   "description": "UBER *TRIP HELP.UBER.COM"
+  },
+  {
+   "date": "2026-01-13",
+   "amount": -35760,
+   "description": "ATM WITHDRAWAL 004521 01/14 123 MAIN ST"
+  },
+  {
+   "date": "2026-01-13",
+   "amount": -5776,
+   "description": "TARGET 00012345 BELLEVUE WA"
+  },
+  {
+   "date": "2026-01-13",
+   "amount": -35662,
+   "description": "NETFLIX.COM 866-579-7172 CA"
+  },
+  {
+   "date": "2026-01-14",
+   "amount": -16498,
+   "description": "APPLE.COM/BILL 866-712-7753"
+  },
+  {
+   "date": "2026-01-14",
+   "amount": -19499,
+   "description": "ATM WITHDRAWAL 004521 01/14 123 MAIN ST"
+  },
+  {
+   "date": "2026-01-15",
+   "amount": 144002,
+   "description": "IRS TREAS 310 TAX REF"
+  },
+  {
+   "date": "2026-01-15",
+   "amount": -13083,
+   "description": "SQ *CORNER BAKERY 4 U"
+  },
+  {
+   "date": "2026-01-16",
+   "amount": -15776,
+   "description": "APPLE.COM/BILL 866-712-7753"
+  },
+  {
+   "date": "2026-01-17",
+   "amount": 8795,
+   "description": "IRS TREAS 310 TAX REF"
+  },
+  {
+   "date": "2026-01-17",
+   "amount": -11002,
+   "description": "ACH DEBIT WEB COMCAST CABLE 8771234567 REF 00112233445566"
+  },
+  {
+   "date": "2026-01-17",
+   "amount": -31381,
+   "description": "TARGET 00012345 BELLEVUE WA"
+  },
+  {
+   "date": "2026-01-17",
+   "amount": -11959,
+   "description": "ATM WITHDRAWAL 004521 01/14 123 MAIN ST"
+  }
+ ],
+ "opening": 151290,
+ "closing": 1504324,
+ "status": "reconciled"
+}

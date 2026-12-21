@@ -29,8 +29,8 @@ const freeUsed = (id) => { const u = store.get('bp.usage', {}); return u.day ===
 // ---------------------------------------------------------------- PDF reading (pdf.js is loaded on first use)
 let pdfjsReady = null;
 function loadPdfjs() {
-  if (!pdfjsReady) pdfjsReady = import('../vendor/pdfjs/pdf.min.mjs').then((lib) => {
-    lib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.mjs', import.meta.url).href;
+  if (!pdfjsReady) pdfjsReady = import('../vendor/pdfjs/pdf.min.js').then((lib) => {
+    lib.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdfjs/pdf.worker.min.js', import.meta.url).href;
     return { lib, worker: new lib.PDFWorker({ name: 'balanceproof' }) };   // one worker, shared by every statement
   });
   pdfjsReady.catch(() => { pdfjsReady = null; });
@@ -39,7 +39,7 @@ function loadPdfjs() {
 async function readPdf(bytes, password) {
   const { lib, worker } = await loadPdfjs();
   const base = new URL('../vendor/pdfjs/', import.meta.url).href;
-  const task = lib.getDocument({ data: bytes, password, worker, isEvalSupported: false, useSystemFonts: false, disableFontFace: true, standardFontDataUrl: base + 'standard_fonts/', cMapUrl: base + 'cmaps/', cMapPacked: true, verbosity: 0 });
+  const task = lib.getDocument({ data: bytes, password, worker, isEvalSupported: false, useSystemFonts: false, disableFontFace: true, ...(CONFIG.preview ? {} : { standardFontDataUrl: base + 'standard_fonts/', cMapUrl: base + 'cmaps/', cMapPacked: true }), verbosity: 0 });
   try {
     const pdf = await task.promise;
     const pages = [];
@@ -198,16 +198,22 @@ function upgrade(reason) {
   m.showModal();
 }
 
+// Inside a Claude artifact preview the frame refuses browser downloads, so files are saved through the host.
+const inFrame = !!(window.claude && typeof window.claude.use === 'function');
+let hostDownloads;                       // undefined: not answered yet, null: not available
+if (inFrame) window.claude.use('downloads').then((d) => { hostDownloads = d; }, () => { hostDownloads = null; });
+
 async function download(file) {
-  // Inside a Claude artifact preview, files are saved through the host instead of a browser download.
-  if (window.claude && typeof window.claude.use === 'function') {
-    try {
-      const dl = await window.claude.use('downloads');
-      if (dl) { await dl.save({ filename: file.name, data: typeof file.data === 'string' ? file.data : new Blob([file.data]) }); return; }
-    } catch (e) {
-      if (e && e.code === 'declined') return;
-      return toast(e && e.code === 'rejected_extension' ? 'This preview can save CSV, Excel and JSON only. QBO, OFX, QFX and QIF download normally on the hosted site.' : 'The file could not be saved from this preview.');
+  if (inFrame) {
+    if (!hostDownloads) return toast(hostDownloads === null ? 'Saving files is not available in this preview.' : 'The preview is still getting ready. Try again in a moment.');
+    const data = typeof file.data === 'string' ? file.data : new Blob([file.data], { type: file.mime });
+    const failed = (e) => { if (!(e && e.code === 'declined')) toast('The file could not be saved from this preview.'); };
+    try { await hostDownloads.save({ filename: file.name, data }); } catch (e) {
+      if (!(e && e.code === 'rejected_extension')) return failed(e);
+      // The preview host only saves common file types. QBO, OFX, QFX and QIF are text, so they are offered as .txt.
+      try { await hostDownloads.save({ filename: `${file.name}.txt`, data }); toast(`Saved as ${file.name}.txt. Remove ".txt" from the name to import it. The hosted site downloads it normally.`); } catch (e2) { failed(e2); }
     }
+    return;
   }
   const blob = new Blob([file.data], { type: file.mime });
   const a = document.createElement('a');
@@ -307,14 +313,15 @@ function onChange(e) {
   else if (act === 'account') doc.account = +el.value;
   else if (act === 'filter') doc.filter = el.checked ? 'flag' : 'all';
   else if (act === 'preset') doc.preset = el.value;
+  else return;        // anything else (the password box, for one) must not redraw the card: that would wipe what was typed
   render();
 }
 async function onSubmit(e) {
   const form = e.target.closest('form[data-act="password"]'); if (!form) return;
   e.preventDefault();
-  const doc = state.docs.find((d) => d.id === +form.dataset.doc);
+  const doc = state.docs.find((d) => d.id === +form.dataset.doc), password = String(new FormData(form).get('pw') || '');
   doc.status = 'reading'; render();
-  try { await openDoc(doc, new FormData(form).get('pw')); } catch (err) { doc.status = 'error'; doc.error = 'This file could not be read as a PDF.'; console.error(err); }
+  try { await openDoc(doc, password); } catch (err) { doc.status = 'error'; doc.error = 'This file could not be read as a PDF.'; console.error(err); }
   render();
 }
 

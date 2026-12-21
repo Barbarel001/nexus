@@ -196,14 +196,26 @@ function labelColumns(table, lines) {
   // Each header row labels the table beneath it (different tables reuse the same x positions).
   const tlSet = new Set(table.tl.map((l) => l.idx));
   let hdr = null; const headers = [];
+  // A header labels the table beneath it: only columns with a row between this header and the next one
+  // can take its words. (A stray number in a summary box above the table must not capture "Amount".)
+  const hdrIdx = lines.filter((l) => l.kind === 'header').map((l) => l.idx);
+  const below = (ln) => {
+    let k = hdrIdx.indexOf(ln.idx) + 1;
+    while (k < hdrIdx.length && hdrIdx[k] === hdrIdx[k - 1] + 1) k++;      // a second header row directly underneath
+    const end = k < hdrIdx.length ? hdrIdx[k] : Infinity;
+    const live = cols.map((c) => { for (const id of c.lines) if (id > ln.idx && id < end) return true; return false; });
+    ln.hasRows = live.some(Boolean);          // a header with no rows beneath it labels nothing (payment slips, summary boxes)
+    return live;
+  };
   for (const ln of lines) {
     if (ln.kind === 'header') {
-      const roles = cols.map(() => ({}));
+      const roles = cols.map(() => ({})), live = below(ln);
       for (const r of ln.roles) {
         if (!['debit', 'credit', 'balance', 'amount'].includes(r.role)) continue;
         if (r.str === 'in' && !hasOut) continue;
         let best = -1, bd = 1e9;
         cols.forEach((c, i) => {
+          if (!live[i]) return;
           const gap = Math.max(0, Math.max(c.x0, r.x0) - Math.min(c.x1, r.x1));
           const d = gap + 0.05 * Math.abs(c.x1 - r.x1);
           if (d < bd) { bd = d; best = i; }
@@ -211,11 +223,15 @@ function labelColumns(table, lines) {
         if (best >= 0 && bd <= 34) roles[best][r.role] = 1;
       }
       const own = roles.map(pick);
-      const refs = ln.roles.filter((r) => r.role === 'ref').map((r) => { const nx = ln.roles.filter((q) => q.x0 > r.x1 && q.role !== 'ref').sort((a, b) => a.x0 - b.x0)[0]; return [r.x0 - 3, nx ? nx.x0 - 2 : ln.pageWidth]; });
       // a second header row directly under the first one completes it ("Paid" / "out")
-      if (hdr && hdr.line.idx === ln.idx - 1 && hdr.line.page === ln.page && !hdr.rows) { own.forEach((l, i) => { if (l) hdr.own[i] = l; }); hdr.refs.push(...refs); ln.scope = hdr; hdr.line = ln; continue; }
-      hdr = { own, refs, rows: 0, line: ln, hasDesc: ln.roles.some((r) => r.role === 'desc') }; ln.scope = hdr; headers.push(hdr);
+      if (hdr && hdr.line.idx === ln.idx - 1 && hdr.line.page === ln.page && !hdr.rows) { own.forEach((l, i) => { if (l) hdr.own[i] = l; }); hdr.roleList.push(...ln.roles); hdr.hasDesc = hdr.hasDesc || ln.roles.some((r) => r.role === 'desc'); ln.scope = hdr; hdr.line = ln; continue; }
+      hdr = { own, refs: [], roleList: [...ln.roles], rows: 0, line: ln, hasDesc: ln.roles.some((r) => r.role === 'desc') }; ln.scope = hdr; headers.push(hdr);
     } else if (hdr && tlSet.has(ln.idx)) hdr.rows++;
+  }
+  // A reference column (cheque number, ref no.) runs from its heading to the next heading on either header row.
+  for (const h of headers) {
+    const pw = h.line.pageWidth;
+    h.refs.push(...h.roleList.filter((r) => r.role === 'ref').map((r) => { const nx = h.roleList.filter((q) => q.x0 > r.x1 && q.role !== 'ref').sort((a, b) => a.x0 - b.x0)[0]; return [r.x0 - 3, nx ? nx.x0 - 2 : pw]; }));
   }
   cols.forEach((c, i) => {
     const votes = {};
@@ -324,6 +340,8 @@ function extractItems(lines, table, ctx) {
   });
   const amountLast = p2 >= 2 && p2 >= 0.12 * (p1 + p2);
 
+  // Dated lines above the first real table header that carry no words are summary-box values, not transactions.
+  const firstHeader = lines.find((l) => l.kind === 'header' && l.hasRows);
   const items = [];
   let cur = null;      // last completed transaction (may take continuation lines)
   let pend = null;     // open block waiting for its amount line
@@ -370,7 +388,7 @@ function extractItems(lines, table, ctx) {
       const words = descWords(ln, vals.usedAmts, dateCols);
       if (vals.any) {
         const hasText = words.some((w) => /[A-Za-zÀ-ÿ]/.test(w.str));
-        if (ln.sec === 'skip' && !hasText) { cur = null; pend = null; lastLine = ln; continue; }
+        if (!hasText && (ln.sec === 'skip' || (firstHeader && ln.idx < firstHeader.idx))) { cur = null; pend = null; lastLine = ln; continue; }
         if (!vals.txn && vals.balance) {   // a balance with no movement: an anchor row
           items.push({ type: 'anchor', kind: 'forward', bal: signedBal(vals.balance), page: ln.page, y: ln.y, date: ln.lead });
           cur = null; pend = null; lastLine = ln; continue;
@@ -516,6 +534,7 @@ export function parseStatement(pages, opts = {}) {
   labelColumns(table, lines);
   const { items, amountLast } = extractItems(lines, table, ctx);
   const unresolvedDates = resolveDates(items, meta, order);
+  if (opts.debug) opts.debug({ lines, table, items, meta });   // for tools/convert.mjs --debug
 
   // Segments: one per account found in the PDF.
   const segs = []; let seg = null;
@@ -564,11 +583,17 @@ export function parseStatement(pages, opts = {}) {
 
 function guessCurrency(lines, style) {
   const text = lines.slice(0, 400).map((l) => l.text).join(' ');
-  if (/€|\bEUR\b/.test(text)) return 'EUR';
-  if (/₹|\bINR\b|\bIFSC\b/.test(text)) return 'INR';
-  if (/\bCAD\b|C\$/.test(text)) return 'CAD';
-  if (/\bAUD\b|A\$|\bBSB\b/.test(text)) return 'AUD';
-  if (/\bCHF\b/.test(text)) return 'CHF';
+  const codes = {};
+  for (const m of text.matchAll(/\b(USD|EUR|GBP|INR|CAD|AUD|NZD|SGD|HKD|CHF|ZAR|AED|JPY|CNY|MXN|BRL|SEK|NOK|DKK|PLN|MYR|PHP|IDR|THB|SAR|ILS|TRY|KRW|NGN|KES)\b/g)) codes[m[1]] = (codes[m[1]] || 0) + 1;
+  const top = Object.entries(codes).sort((a, b) => b[1] - a[1])[0];
+  if (top) return top[0];
+  if (/€/.test(text)) return 'EUR';
+  if (/₹|\bIFSC\b/.test(text)) return 'INR';
+  if (/S\$/.test(text)) return 'SGD';
+  if (/C\$/.test(text)) return 'CAD';
+  if (/A\$|\bBSB\b/.test(text)) return 'AUD';
+  if (/NZ\$/.test(text)) return 'NZD';
+  if (/HK\$/.test(text)) return 'HKD';
   if (/\$/.test(text)) return 'USD';
   return style === 'comma' ? 'EUR' : 'USD';
 }

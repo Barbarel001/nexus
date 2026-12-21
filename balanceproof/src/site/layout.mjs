@@ -23,26 +23,27 @@ export function page(p, cfg) {
   const crumbs = p.crumbs ? `<p class="crumbs"><a href="${rel}">${esc(cfg.brand)}</a>${p.crumbs.map(([label, href]) => ` / ${href ? `<a href="${rel}${href}">${esc(label)}</a>` : esc(label)}`).join('')}</p>` : '';
   const ld = [...(p.jsonld || [])];
   if (p.crumbs) ld.push({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: cfg.brand, item: cfg.siteUrl }, ...p.crumbs.map(([label, href], i) => ({ '@type': 'ListItem', position: i + 2, name: label, item: cfg.siteUrl + (href || p.path) }))] });
+  const seoTags = `${p.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${esc(url)}">`}
+<meta property="og:type" content="website">
+<meta property="og:title" content="${esc(p.title)}">
+<meta property="og:description" content="${esc(p.description)}">
+<meta property="og:url" content="${esc(url)}">
+<meta property="og:image" content="${esc(cfg.siteUrl)}assets/og.png">
+<meta name="twitter:card" content="summary_large_image">`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${A ? '' : `<meta http-equiv="Content-Security-Policy" content="${p.activate ? cspActivate(cfg) : CSP_APP}">\n`}<meta name="referrer" content="no-referrer">
-<title>${esc(p.title)}</title>
-${A ? `<meta name="claude:search" content="${esc(cfg.brand)} preview: bank statement PDF to CSV, Excel and QuickBooks converter that runs in the browser and proves every row against the statement balances">` : ''}
+<title>${esc(A ? `${cfg.brand} preview: bank statement converter` : p.title)}</title>
+${A ? `<meta name="claude:search" content="${esc(cfg.brand)} is a preview of a bank statement converter that runs in the browser. Drop a PDF bank statement and it becomes rows you can export as CSV, Excel or QuickBooks files, with every row checked against the balances printed on the statement. It opens with a made-up sample statement already converted, on a pale green ledger-paper page with a green Reconciled stamp. Also called a PDF to CSV or PDF to Excel statement converter.">` : ''}
 <meta name="description" content="${esc(p.description)}">
-${p.noindex ? '<meta name="robots" content="noindex">' : `<link rel="canonical" href="${esc(url)}">`}
-<meta property="og:type" content="website">
-<meta property="og:title" content="${esc(p.title)}">
-<meta property="og:description" content="${esc(p.description)}">
-<meta property="og:url" content="${esc(url)}">
-<meta property="og:image" content="${esc(cfg.siteUrl)}assets/og.png">
-<meta name="twitter:card" content="summary_large_image">
+${A ? '' : seoTags}
 <link rel="icon" href="${rel}assets/favicon.svg" type="image/svg+xml">
-<link rel="preload" href="${rel}assets/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+${A ? '' : `<link rel="preload" href="${rel}assets/fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>`}
 <link rel="stylesheet" href="${rel}assets/app/app.css">
-${ld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`).join('\n')}
+${A ? '' : ld.map((o) => `<script type="application/ld+json">${JSON.stringify(o).replace(/</g, '\\u003c')}</script>`).join('\n')}
 </head>
 <body>
 <div class="wrap">

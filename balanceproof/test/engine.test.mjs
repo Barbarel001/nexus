@@ -45,3 +45,13 @@ test('a PDF with no text layer is reported, not guessed', () => {
   assert.equal(res.transactions.length, 0);
   assert.equal(res.warnings[0].code, 'no-text');
 });
+
+test('a password-protected PDF needs its password, then converts', async () => {
+  // test/assets/protected-sample.pdf is the dateless_same_day fixture, AES-256 encrypted with the password below.
+  const file = path.join(path.dirname(fileURLToPath(import.meta.url)), 'assets/protected-sample.pdf');
+  await assert.rejects(loadPages(file), { name: 'PasswordException' });
+  await assert.rejects(loadPages(file, 'not-the-password'), { name: 'PasswordException' });
+  const res = parseStatement(await loadPages(file, 'demo-1234'));
+  assert.equal(res.transactions.length, 60);
+  assert.equal(res.reconciliation.status, 'reconciled');
+});

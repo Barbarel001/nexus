@@ -319,6 +319,143 @@ const gens = {
     d.nl(); d.t('End balance', 40); d.t('£' + US(tx.at(-1).bal), 250, { right: true });
     await d.save('dateless_same_day', truthOf(tx, { opening: open, closing: tx.at(-1).bal, status: 'reconciled' }));
   },
+  // 14. US "transaction history": M/D dates, a check-number column, two-line column headings,
+  //     Deposits/Additions | Withdrawals/Subtractions | Ending daily balance printed once per day.
+  async us_daily_balance() {
+    const open = 523410, tx = makeTxns(151, 54, '2026-03-02', 29, open, 0.25);
+    const r = rng(152); let no = 2101;
+    for (const t of tx) if (t.amount < 0 && t.lines.length === 1 && r() < 0.18) { t.check = String(no++); t.lines = ['Check']; t.desc = 'Check'; }
+    const d = await Doc.make('Helvetica', 8.5); d.onPage = footer; footer(d);
+    const md = (s) => { const q = P(s); return `${q.m}/${q.d}`; };
+    d.t('Ridgeline Everyday Checking', 40, { bold: true, size: 14 }); d.nl(2);
+    d.t('March 1, 2026 - March 31, 2026', 40); d.nl(2);
+    d.t('Activity summary', 40, { bold: true }); d.nl(1.3);
+    const line = (a, b) => { d.t(a, 52); d.t(b, 300, { right: true }); d.nl(); };
+    line('Beginning balance on 3/1', '$' + US(open));
+    line('Deposits/Additions', US(tx.filter((t) => t.amount > 0).reduce((n, t) => n + t.amount, 0)));
+    line('Withdrawals/Subtractions', '- ' + US(-tx.filter((t) => t.amount < 0).reduce((n, t) => n + t.amount, 0)));
+    line('Ending balance on 3/31', '$' + US(tx.at(-1).bal)); d.nl(1.5);
+    d.t('Transaction history', 40, { bold: true, size: 11 }); d.nl(1.6);
+    const head = () => {
+      d.t('Check', 78, { bold: true }); d.t('Deposits/', 400, { right: true, bold: true }); d.t('Withdrawals/', 480, { right: true, bold: true }); d.t('Ending daily', 565, { right: true, bold: true }); d.nl();
+      d.t('Date', 40, { bold: true }); d.t('Number', 78, { bold: true }); d.t('Description', 125, { bold: true }); d.t('Additions', 400, { right: true, bold: true }); d.t('Subtractions', 480, { right: true, bold: true }); d.t('balance', 565, { right: true, bold: true }); d.nl(1.3);
+    };
+    head();
+    tx.forEach((t, i) => {
+      if (!d.room(t.lines.length + 1)) { d.newPage(); head(); }
+      d.t(md(t.date), 40); if (t.check) d.t(t.check, 78); d.t(t.lines[0], 125);
+      d.t(US(t.amount), t.amount > 0 ? 400 : 480, { right: true });
+      if (i === tx.length - 1 || tx[i + 1].date !== t.date) d.t(US(t.bal), 565, { right: true });
+      d.nl();
+      for (const ln of t.lines.slice(1)) { d.t(ln, 125); d.nl(); }
+    });
+    d.t('Ending balance on 3/31', 40, { bold: true }); d.t(US(tx.at(-1).bal), 565, { right: true, bold: true }); d.nl();
+    d.t('Totals', 40, { bold: true }); d.t('$' + US(tx.filter((t) => t.amount > 0).reduce((n, t) => n + t.amount, 0)), 400, { right: true, bold: true }); d.t('$' + US(-tx.filter((t) => t.amount < 0).reduce((n, t) => n + t.amount, 0)), 480, { right: true, bold: true }); d.nl(1.6);
+    d.t('The Ending Daily Balance does not reflect any pending withdrawals or holds on deposited funds that may have been', 40, { size: 7 }); d.nl();
+    d.t('outstanding on your account when your transactions posted.', 40, { size: 7 });
+    await d.save('us_daily_balance', truthOf(tx, { opening: open, closing: tx.at(-1).bal, status: 'reconciled' }));
+  },
+  // 15. Online bank: "Jan 3" dates, a Category column, the sign printed apart from the amount ("- $5.75"),
+  //     opening and closing balance as rows of the table.
+  async us_signed_category() {
+    const open = 184320, tx = makeTxns(161, 44, '2026-01-02', 28, open, 0);
+    const d = await Doc.make('Helvetica', 8.5); d.onPage = footer; footer(d);
+    const mon = (s) => { const q = P(s); return `${MON[q.m - 1]} ${q.d}`; };
+    d.t('Harbor Direct', 40, { bold: true, size: 14 }); d.nl(2);
+    d.t('Jan 1 - Jan 31, 2026', 40); d.nl(1.4);
+    d.t('360 Style Checking ...2291', 40, { bold: true }); d.nl(2);
+    const head = () => { d.t('DATE', 40, { bold: true }); d.t('DESCRIPTION', 90, { bold: true }); d.t('CATEGORY', 330, { bold: true }); d.t('AMOUNT', 470, { right: true, bold: true }); d.t('BALANCE', 565, { right: true, bold: true }); d.nl(1.3); };
+    head();
+    d.t('Jan 1', 40); d.t('Opening Balance', 90); d.t('$' + US(open), 565, { right: true }); d.nl();
+    for (const t of tx) {
+      if (!d.room(2)) { d.newPage(); head(); }
+      d.t(mon(t.date), 40); d.t(t.lines[0], 90); d.t(t.amount > 0 ? 'Credit' : 'Debit', 330);
+      d.t(`${t.amount > 0 ? '+' : '-'} $${US(t.amount)}`, 470, { right: true }); d.t('$' + US(t.bal), 565, { right: true }); d.nl();
+      t.desc = `${t.lines[0]} ${t.amount > 0 ? 'Credit' : 'Debit'}`;
+    }
+    d.t('Jan 31', 40); d.t('Closing Balance', 90); d.t('$' + US(tx.at(-1).bal), 565, { right: true }); d.nl();
+    await d.save('us_signed_category', truthOf(tx, { opening: open, closing: tx.at(-1).bal, status: 'reconciled' }));
+  },
+  // 16. Charge card: MM/DD/YY dates with a posting-date asterisk, payments and credits listed apart from
+  //     new charges, a second line under each charge, summary totals and a year-to-date block to ignore.
+  async card_sections() {
+    const prev = 214567, r = rng(171);
+    const pay = [{ date: '2026-01-05', desc: 'ONLINE PAYMENT - THANK YOU', amount: 214567, star: true }];
+    const cred = [{ date: '2026-01-09', desc: 'AMAZON.COM AMZN.COM/BILL WA', amount: 2599 }];
+    const buy = Array.from({ length: 36 }, (_, i) => ({ date: addDays('2025-12-14', Math.floor(i * 0.8)), desc: DEBITS[Math.floor(r() * 9)], amount: -(Math.floor(r() * 21000) + 250), second: ['GROCERY STORES', '800-555-0199', 'RESTAURANT', 'FUEL', 'ONLINE SUBSCRIPTION'][Math.floor(r() * 5)] }));
+    const tx = [...pay, ...cred, ...buy];
+    const charges = -buy.reduce((n, t) => n + t.amount, 0), owed = prev - tx.reduce((n, t) => n + t.amount, 0);
+    const d = await Doc.make('Helvetica', 8.5); d.onPage = footer; footer(d);
+    const line = (a, b, x = 300) => { d.t(a, 40); d.t(b, x, { right: true }); d.nl(); };
+    d.t('Meridian Gold Card', 40, { bold: true, size: 14 }); d.nl(1.5);
+    d.t('Closing Date 01/13/26', 40); d.t('Account Ending 4-51008', 300); d.nl(2);
+    line('Previous Balance', '$' + US(prev)); line('Payments/Credits', '-$' + US(217166)); line('New Charges', '+$' + US(charges));
+    line('Fees', '+$0.00'); line('Interest Charged', '+$0.00'); line('New Balance', '$' + US(owed));
+    line('Minimum Payment Due', '$40.00'); line('Payment Due Date', '02/10/26'); line('Credit Limit', '$15,000.00'); line('Available Credit', '$' + US(1500000 - owed)); d.nl();
+    const sect = (title) => { if (!d.room(7)) d.newPage(); d.t(title, 40, { bold: true, size: 11 }); d.nl(1.5); };
+    const rows = (list, hdr) => {
+      d.t(hdr, 40, { bold: true }); d.t('Amount', 560, { right: true, bold: true }); d.nl(1.3);
+      for (const t of list) {
+        if (!d.room(3)) { d.newPage(); d.t(hdr + ' continued', 40, { bold: true }); d.t('Amount', 560, { right: true, bold: true }); d.nl(1.3); }
+        d.t(D.mmddyy(t.date) + (t.star ? '*' : ''), 40); d.t(t.desc, 110); d.t((t.amount > 0 ? '-$' : '$') + US(t.amount), 560, { right: true }); d.nl();
+        if (t.second) { d.t(t.second, 110); d.nl(); t.desc = `${t.desc} ${t.second}`; }
+      }
+      d.nl();
+    };
+    sect('Payments and Credits');
+    d.t('Summary', 40, { bold: true }); d.nl(); line('Total Payments', '-$' + US(214567), 560); line('Total Credits', '-$' + US(2599), 560); line('Total Payments and Credits', '-$' + US(217166), 560); d.nl();
+    d.t('Detail', 40, { bold: true }); d.t('*Indicates posting date', 110, { size: 7 }); d.nl(1.3);
+    rows(pay, 'Payments'); rows(cred, 'Credits');
+    sect('New Charges');
+    d.t('Summary', 40, { bold: true }); d.nl(); line('Total New Charges', '$' + US(charges), 560); d.nl();
+    d.t('Detail', 40, { bold: true }); d.nl(1.3);
+    d.t('ALEX Q SAMPLE', 40, { bold: true }); d.t('Card Ending 4-51008', 300); d.nl(1.3);
+    rows(buy, 'Charges');
+    sect('Fees'); line('Total Fees for this Period', '$0.00', 560); d.nl();
+    sect('Interest Charged'); line('Total Interest Charged for this Period', '$0.00', 560); d.nl();
+    sect('2026 Fees and Interest Totals Year-to-Date'); line('Total Fees in 2026', '$0.00', 560); line('Total Interest in 2026', '$0.00', 560); d.nl();
+    sect('Interest Charge Calculation');
+    d.t('Transactions Dated', 150); d.t('Annual Percentage Rate', 260); d.t('Balance Subject to Interest Rate', 380); d.t('Interest Charge', 560, { right: true }); d.nl();
+    d.t('Purchases', 40); d.t('12/14/2025', 150); d.t('27.49% (v)', 260); d.t('$0.00', 460, { right: true }); d.t('$0.00', 560, { right: true }); d.nl();
+    await d.save('card_sections', truthOf(tx, { opening: prev, closing: owed, status: 'reconciled', kind: 'card' }));
+  },
+  // 17. Card statement whose summary box prints a row of dates and amounts ABOVE the table, with DD/MM dates,
+  //     credits in parentheses, "last month's balance" and "total amount due", and a payment slip page.
+  //     (The layout that failed the first test against a statement this project did not generate.)
+  async card_summary_row() {
+    const prev = 38764, r = rng(181);
+    const tx = [{ date: '2026-07-02', desc: 'PAYMENT BY INTERNET', amount: 38764 }];
+    for (let i = 0; i < 61; i++) tx.push({ date: addDays('2026-07-03', Math.floor(i * 0.45)), desc: `${['KOPI HOUSE', 'METRO RAIL TOP-UP', 'FAIRMART', 'HAWKER LANE', 'RIDE HAIL', 'CINEPLEX'][Math.floor(r() * 6)]} SINGAPORE SG`, amount: -(Math.floor(r() * 6000) + 120) });
+    tx.push({ date: '2026-07-18', desc: 'CASH REBATE', amount: 215 });
+    const due = prev - tx.reduce((n, t) => n + t.amount, 0);
+    const d = await Doc.make('Helvetica', 8, [595, 842]);
+    d.onPage = (q) => q.t(`KCB10293(10293) 10293 - PAGE ${q.pages} OF 3`, 300, { y: 815, size: 7 });
+    d.onPage(d);
+    d.t('KESTREL CARDS', 40, { bold: true, size: 14 }); d.nl(3);
+    d.t('STATEMENT DATE', 40, { bold: true }); d.t('PAYMENT DUE DATE', 130, { bold: true }); d.t('TOTAL CREDIT LIMIT', 230, { bold: true }); d.t('TOTAL AVAILABLE CREDIT LIMIT', 330, { bold: true }); d.t('TOTAL MINIMUM DUE', 470, { bold: true }); d.nl(1.4);
+    d.t('01-08-2026', 40); d.t('24-08-2026', 130); d.t('S$18,000', 230); d.t('S$' + US(1800000 - due), 330); d.t('S$50.00', 470); d.nl(2.5);
+    d.t('Please settle the total amount due by the payment due date to avoid finance charges on your account.', 40); d.nl(2.5);
+    const head = () => { d.t('TRANSACTION DATE', 58, { bold: true }); d.t('DESCRIPTION', 200, { bold: true }); d.t('AMOUNT (SGD)', 545, { right: true, bold: true }); d.nl(1.8); };
+    head();
+    d.t('KESTREL PLATINUM CARD', 200, { bold: true }); d.nl(1.3);
+    d.t('A SAMPLE 4000-1234-5678-9010', 200); d.nl(1.8);
+    d.t("LAST MONTH'S BALANCE", 200); d.t(US(prev), 545, { right: true }); d.nl();
+    for (const t of tx) {
+      if (!d.room(2)) { d.newPage(); d.y = 120; head(); }
+      d.t(D.ddmm(t.date), 58); d.t(t.desc, 200); d.t(t.amount > 0 ? `(${US(t.amount)})` : US(t.amount), t.amount > 0 ? 548 : 545, { right: true }); d.nl();
+    }
+    if (!d.room(7)) { d.newPage(); d.y = 120; head(); }
+    d.nl(); d.t('SUBTOTAL', 200); d.t(US(due), 545, { right: true }); d.nl(2);
+    d.t('TOTAL', 200, { bold: true }); d.t(US(due), 545, { right: true }); d.nl(2);
+    d.t('TOTAL AMOUNT DUE', 200, { bold: true }); d.t(US(due), 545, { right: true });
+    d.newPage(); d.y = 600;
+    d.t('NAME : A SAMPLE', 69); d.t('STATEMENT DATE : 01 AUG 26', 344); d.nl(); d.t('PAYMENT DUE DATE : 24 AUG 26', 344); d.nl(1.4);
+    d.t('CARD NUMBER', 50, { bold: true }); d.t('AMOUNT DUE', 156, { bold: true }); d.t('MINIMUM', 247, { bold: true }); d.t('BANK/ CHEQUE NO.', 319, { bold: true }); d.t('PLEASE ENTER INDIVIDUAL', 427, { bold: true }); d.nl();
+    d.t('(S$)', 156); d.t('PAYMENT (S$)', 247); d.t('PAYMENT AMOUNT* (S$)', 427); d.nl(1.6);
+    d.t('4000-1234-5678-9010', 50); d.t(US(due), 237, { right: true }); d.t('50.00', 309, { right: true }); d.nl(8);
+    d.t('TOTAL', 50, { bold: true }); d.t(US(due), 237, { right: true }); d.t('50.00', 309, { right: true });
+    await d.save('card_summary_row', truthOf(tx, { opening: prev, closing: due, status: 'reconciled', kind: 'card' }));
+  },
 };
 
 const only = process.argv[3];
