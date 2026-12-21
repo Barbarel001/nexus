@@ -7,7 +7,7 @@ export const BAL_CLOSE = /今期結餘|戶口結餘|賬戶結餘|今期结余|�
 
 export const TOTAL = /^(sub)?totals?\b|^(grand\s+)?total\b|\btotals?\s+(deposits?|withdrawals?|debits?|credits?|che(ck|que)s?|fees?|payments?|purchases?|interest|charges?|additions?|subtractions?|atm|electronic|other|card|for\s+this|this\s+period|year|ytd|paid|money|amount|activity|transactions|new)\b|\btotals?\s*:|^(summe|gesamt|total\s+des|totale|totaal)\b|\byear[- ]to[- ]date\b|\btotall?ing\b|\bnumber\s+(of\s+)?(che(ck|que)s|items|transactions|deposits|withdrawals|debits|credits)\b/;
 
-export const FOOTER = /^page\s+\d+(\s+of\s+\d+)?$|\bpage\s+\d+\s+of\s+\d+\b|^seite\s+\d+|^p[áa]gina\s+\d+|^\d+\s*\/\s*\d+$|\bcontinued\s+on\s+(the\s+)?(next|following|reverse)\b|\bmember\s+fdic\b|\bequal\s+housing\b|\bregistered\s+(office|in\s+england)\b|\bauthori[sz]ed\s+by\s+the\b|\bthis\s+page\s+(is\s+)?intentionally\b|\bplease\s+(examine|review|see|note|retain)\b|\bcustomer\s+service\b|^www\.|\bhttps?:\/\//;
+export const FOOTER = /^page\s+\d+(\s+of\s+\d+)?$|\bpage\s+\d+\s+of\s+\d+\b|^seite\s+\d+|^p[áa]gina\s+\d+|^\d+\s*\/\s*\d+$|\bcontinued?\s+(on|to|in)\s+(the\s+)?(next|following|reverse)\b|\bmember\s+fdic\b|\bequal\s+housing\b|\bregistered\s+(office|in\s+england)\b|\bauthori[sz]ed\s+by\s+the\b|\bthis\s+page\s+(is\s+)?intentionally\b|\bplease\s+(examine|review|see|note|retain)\b|\bcustomer\s+service\b|^www\.|\bhttps?:\/\//;
 
 // Section headings. kind: credit | debit | checks | skip | pending | neutral
 // pending: a list of items that are not in the balance yet. Its rows are read, and left out if the statement adds up without them.
@@ -39,12 +39,14 @@ export const WORDS_OUT = /\b(withdrawals?|atm|purchases?|pos|fees?|service\s+cha
 
 // Wording that belongs to a deposit account. A bank statement often carries three card terms (previous balance, new balance
 // and one line of marketing), so card terms only win when they clearly outnumber these.
-export const BANK_HINTS = [/\bdeposits?\b/, /\bwithdrawals?\b/, /\b(checking|chequing|savings|current)\s+account\b|\bchecking\b/, /\b(sort\s+code|ifsc|bsb|routing\s+(number|no\.?))\b/, /\boverdraft\b/, /\bdirect\s+debits?\b|\bstanding\s+orders?\b/, /\binterest\s+(paid|earned)\b|\bannual\s+percentage\s+yield\b/, /\bpaid\s+(in|out)\b|\bmoney\s+(in|out)\b/];
+export const BANK_HINTS = [/\bdeposits?\b/, /\bwithdrawals?\b/, /\b(checking|chequing|savings|current)\s+account\b|\bchecking\b/, /\b(sort\s+code|ifsc|bsb|routing\s+(number|no\.?))\b/, /\boverdraft\b/, /\bdirect\s+debits?\b|\bstanding\s+orders?\b/, /\binterest\s+(paid|earned)\b|\bannual\s+percentage\s+yield\b/, /\bpaid\s+(in|out)\b|\bmoney\s+(in|out)\b/, /\biban\b/, /\bbank\s+statement\b|\bkontoauszug\b|\brelevé\s+de\s+compte\b|\bestratto\s+conto\b/, /\b(value|booking)\s+date\b|\bvaluta\b|\bbuchungstag\b|\bwertstellung\b/];
 
 // Headings under which nothing belongs to the account's own balance: a balance printed there is a points balance or a
 // rate table, and column headings there do not start a transaction table.
 export const SKIP_HARD = /\binterest\b|\bfees?\b|\brewards?\b|\bpoints\b|\bmiles\b|\bcash\s*back\b|\bdaily\b|\bby\s+date\b|\byear[- ]to[- ]date\b|\bminimum\s+payment\b|\boverdraft\b/;
 // A heading is a title, not part of a sentence.
+// a line ruled off with asterisks, dashes or the like at both ends, or made of nothing else
+export const RULED = /^[*=_~#-]{3,}.*[*=_~#-]{3,}$|^[*=_~#\s-]{3,}$/;
 export const FRAGMENT = /\b(you|we|our|us|if|please|will|may|must|here|any|each)\b|\b(and|or|on|of|the|to|for|with|a|an|by|at|from|is|are|be|that|this|using|about)$/;
 
 export const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ').trim();

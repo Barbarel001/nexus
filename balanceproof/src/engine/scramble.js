@@ -12,7 +12,9 @@ import * as LEX from './lexicon.js';
 import { CUR_WORD, monthOf } from './tokens.js';
 
 // Words the parser looks for outside the lexicon tables, and tokens that carry no identity: years, slash or dot dates, rates.
-const PLAIN = /^(continued|cont'?d|period|through|thru|from|to|of|page|cr|dr|db|od|am|pm)[.:,;]*$/i;
+// The last group are the words of a balance label, which may stand on a line of their own when a heading wraps
+// ("Closing" above, "balance" below).
+const PLAIN = /^(continued|cont'?d|period|through|thru|from|to|of|page|cr|dr|db|od|am|pm|beginning|opening|previous|starting|start|prior|last|ending|end|closing|new|final|statement|outstanding|current|balance|bal)[.:,;]*$/i;
 const HARMLESS = /^(19|20)\d{2}[.,:;]?$|^\d{1,4}([/.]\d{1,4}){1,2}\.?$/;
 const PATTERNS = [];
 (function collect(v) {

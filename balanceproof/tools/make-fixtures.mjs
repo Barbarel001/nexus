@@ -96,6 +96,36 @@ function table(d, cols, txns, o = {}) {
   });
 }
 
+async function descDateAmount(name, n) {
+    const open = 7136, tx = makeTxns(2601, n, '2026-03-02', 28, open, 0);
+    const inn = tx.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0), out = -tx.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0), close = tx.at(-1).bal;
+    const d = await Doc.make('Helvetica', 9, [595, 842]);
+    const eur = (c) => (c < 0 ? '-' : '+') + EU(c) + '€';
+    const foot = (dd) => {
+      dd.t('HOLDER NAME', 43, { y: 774, size: 7.5 }); dd.t('Issued on', 503, { y: 774, size: 7.5 }); dd.t('STREET 1, 00000 CITY', 43, { y: 790, size: 7.5 }); dd.t('14.04.2026', 495, { y: 790, size: 7.5 });
+      dd.t('IBAN: DE00000000000000000090 • BIC: QQQQDEB1XXX', 43, { y: 806, size: 7.5 }); dd.t('Nr. 03/2026', 490, { y: 806, size: 7.5 }); dd.t(`${dd.pages} / 3`, 530, { y: 822, size: 7.5 });
+    };
+    d.onPage = foot; foot(d);
+    const head = (title) => { d.y = 60; d.t(`${title} Nr. 03/2026`, 44, { bold: true, size: 13 }); d.nl(2.7); d.t('01.03.2026 until 31.03.2026', 44); d.nl(4.3); };
+    const cols = () => { d.t('Description', 45, { bold: true }); d.t('Booking Date', 376, { bold: true }); d.t('Amount', 503, { bold: true }); d.nl(2.2); };
+    head('Bank Statement'); cols();
+    const truth = [];
+    tx.forEach((t, i) => {
+      if (d.y > 690) { d.newPage(); head('Bank Statement'); cols(); }
+      const name = t.lines[0], kind = t.amount > 0 ? 'Income' : 'Outgoing Transfers';
+      const extra = [kind, `IBAN: NL00QQQQ00000000${z(i)} • BIC: QQQQNL3B`, ...(i % 3 === 1 ? [`contract-${i}-0000`] : []), `Value Date ${D.deFull(addDays(t.date, -(i % 2)))}`];
+      d.t(name, 44, { bold: true }); d.t(D.deFull(t.date), 379); d.t(eur(t.amount), 548, { right: true }); d.nl(1.1);
+      for (const e of extra) { d.t(e, 44, { size: 8 }); d.nl(1.3); }
+      d.nl(0.9);
+      truth.push({ date: t.date, amount: t.amount, desc: [name, ...extra].join(' ') });
+    });
+    d.newPage(); head('Overview');
+    d.t('Description', 45, { bold: true }); d.nl(2.3);
+    const line = (label, c, bold) => { d.t(label, 44, { bold }); d.t(eur(c), 548, { right: true, bold }); d.nl(2.2); };
+    line('Previous balance', open); line('Outgoing transactions', -out); line('Incoming transactions', inn); line('Your new balance', close, true);
+    await d.save(name, truthOf(truth, { opening: open, closing: close, status: 'reconciled' }));
+}
+
 const gens = {
   // 1. US checking: one signed Amount column + running balance; MM/DD dates, year from the period line.
   async us_signed() {
@@ -767,6 +797,285 @@ const gens = {
     d.nl(1.5);
     d.t('Please check this statement and report any errors within 30 days of the statement date.', 40, { size: 7 });
     await d.save('ca_date_after', truthOf(tx, { opening: open, closing: tx.at(-1).bal, status: 'chain' }));
+  },
+  // ---- 24 to 30: layouts first met in example statements that open-source packages publish for their own tests.
+  //      None of those files is here: each fixture below is generated, with invented names and figures.
+
+  // 24. Two accounts, one after the other. Each opens with its balances printed as a label with the figure on the line
+  //     beneath, lists its rows newest first, and puts a reference line under every row.
+  async two_accounts_stacked() {
+    const o1 = 321000, o2 = 73454;
+    const a = makeTxns(2401, 9, '2026-03-02', 29, o1, 0), b = makeTxns(2402, 4, '2026-03-03', 27, o2, 0);
+    const d = await Doc.make('Helvetica', 9);
+    const usd = (c) => (c < 0 ? '-$' : '$') + US(c);
+    const mdy = (s) => { const p = P(s); return `${MON[p.m - 1]} ${p.d}, ${p.y}`; };
+    const foot = (dd) => { dd.t('Harbor Light Bank, N.A., Member FDIC', 21, { y: 745, size: 7 }); dd.t(`Page ${dd.pages}`, 560, { y: 745, size: 7 }); };
+    d.onPage = foot; foot(d);
+    const truth = [];
+    const account = (name, no, open, tx, ref) => {
+      d.y = 38;
+      d.t('Primary Account Holder', 24, { bold: true }); d.t('Address', 168, { bold: true }); d.t('Account Number', 312, { bold: true }); d.nl(1.15);
+      d.t('TEST HOLDER', 24); d.t('1 Example St', 168); d.t(no, 312); d.nl(1.15);
+      d.t('Member since Jan 5, 2020', 24); d.t('Monthly Statement Period', 312, { bold: true }); d.nl(1.15);
+      d.t('Sampletown, CA 90000-0000', 168); d.t('Mar 1, 2026 - Mar 31, 2026', 312); d.nl(3.6);
+      d.t(name, 24, { bold: true, size: 12 }); d.nl(1.9);
+      d.t('Current Balance', 24); d.t('Monthly Interest Paid', 168); d.t('Annual Percentage Yield Earned', 312); d.nl(1.5);
+      d.t(usd(tx.at(-1).bal), 24, { size: 12 }); d.t('$2.96', 168, { size: 12 }); d.t('1.00%', 312, { size: 12 }); d.nl(1.1);
+      d.t('as of Mar 31, 2026', 24, { size: 7.5 }); d.nl(1.7);
+      d.t('Beginning Balance', 24); d.t('Year-to-date Interest Paid', 168); d.nl(1.5);
+      d.t(usd(open), 24, { size: 12 }); d.t('$3.05', 168, { size: 12 }); d.nl(1.1);
+      d.t('as of Mar 1, 2026', 24, { size: 7.5 }); d.nl(3.1);
+      d.t('Current balances include the amount of interest paid.', 24); d.nl(3.1);
+      d.t('Transaction Details', 18, { bold: true, size: 11 }); d.nl();
+      d.t('Balances below are the total funds resulting from the transaction(s) posted on that day.', 18, { size: 7.5 }); d.nl(3);
+      d.t(name, 21, { bold: true }); d.nl(1.4);
+      d.t('DATE', 21, { bold: true }); d.t('TYPE', 106, { bold: true }); d.t('DESCRIPTION', 219, { bold: true }); d.t('AMOUNT', 505, { right: true, bold: true }); d.t('BALANCE', 590, { right: true, bold: true }); d.nl(1.15);
+      [...tx].reverse().forEach((t, i) => {
+        const type = t.amount > 0 ? 'Deposit' : 'Debit Card', id = `Transaction ID: ${ref + tx.length - i}-9000${z(i)}001`;
+        d.t(mdy(t.date), 21); d.t(type, 106); d.t(t.lines[0], 219); d.t(usd(t.amount), 505, { right: true }); d.t(usd(t.bal), 590, { right: true }); d.nl(0.8);
+        d.t(id, 219, { size: 7.5 }); d.nl(1.2);
+        truth.push({ date: t.date, amount: t.amount, desc: `${type} ${t.lines[0]} ${id}` });
+      });
+      d.nl(2);
+      d.t('Contact Information', 18, { bold: true, size: 11 }); d.nl(1.6);
+      d.t('Website', 18, { bold: true }); d.t('Mailing Address', 168, { bold: true }); d.t('Contact Us', 312, { bold: true }); d.nl();
+      d.t('www.example.com', 18); d.t('Harbor Light Bank, N.A.', 168); d.t('(000) 000-0000', 312);
+    };
+    account('Checking Account - 1111', '100000001111', o1, a, 300);
+    d.newPage();
+    account('Savings Account - 2222', '100000002222', o2, b, 50);
+    await d.save('two_accounts_stacked', truthOf(truth, { opening: o1, closing: a.at(-1).bal, status: 'reconciled', accounts: 2 }));
+  },
+  // 25. A summary across the page whose last heading wraps around the line ("Closing" above, "balance" below); lines of
+  //     detail under the rows that carry amounts of their own (a total without fees, the amount in another currency);
+  //     and, after the table, a list of reverted payments that never touched the balance.
+  async summary_wrapped_reverted() {
+    const open = 7102, tx = makeTxns(2501, 14, '2026-03-02', 28, open, 0);
+    const inn = tx.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0), out = -tx.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0), close = tx.at(-1).bal;
+    const d = await Doc.make('Helvetica', 8.5, [595, 842]);
+    const usd = (c) => '$' + US(c);
+    const mdy = (s) => { const p = P(s); return `${MON[p.m - 1]} ${p.d}, ${p.y}`; };
+    const top = (dd) => {
+      dd.t('USD Statement', 555, { y: 92, right: true, bold: true, size: 12 }); dd.t('Generated on Apr 2, 2026', 555, { y: 104, right: true, size: 7.5 }); dd.t('Kestrel Money Inc.', 555, { y: 115, right: true, size: 7.5 });
+      dd.t('Report lost or stolen card', 85, { y: 748, size: 7 }); dd.t('+1 000 000 0000', 85, { y: 760, size: 7 }); dd.t('Get help directly in-app', 85, { y: 771, size: 7 });
+      dd.t('© 2026 Kestrel Money Inc.', 40, { y: 799, size: 7 }); dd.t(`Page ${dd.pages} of 3`, 555, { y: 799, right: true, size: 7 }); dd.y = 157;
+    };
+    d.onPage = top; top(d);
+    d.t('TEST HOLDER', 40, { bold: true }); d.nl(1.9);
+    d.t('1 Example St', 40); d.t('Account Number', 353); d.t('000000000000', 432); d.nl();
+    d.t('Sampletown, ST 00000', 40); d.t('ACH routing number 000000000', 353); d.nl(7.4);
+    d.t('Balance summary', 40, { bold: true, size: 12 }); d.nl(2.6);
+    d.t('Closing', 526, { y: d.y - 6 }); d.t('Product', 43); d.t('Opening balance', 253); d.t('Money out', 335); d.t('Money in', 417); d.t('balance', 527, { y: d.y + 6 }); d.nl(2.1);
+    const sumRow = (name) => { d.t(name, 43); d.t(usd(open), 253); d.t(usd(out), 335); d.t(usd(inn), 417); d.t(usd(close), 526); };
+    sumRow('Account'); d.nl(0.6); d.t('Where your transactions are remitted', 43, { size: 7 }); d.nl(1.5);
+    sumRow('Total'); d.nl(1.3);
+    d.t('The balance on your statement might differ from the balance shown in your app. The statement balance only reflects completed transactions.', 40, { size: 7 }); d.nl(4.3);
+    d.t('Account transactions from March 1, 2026 to March 31, 2026', 40, { bold: true, size: 12 }); d.nl(2);
+    const head = (first = 'Date', bal = true) => { d.t(first, 43); d.t('Description', 125); d.t('Money out', 335); d.t('Money in', 417); if (bal) d.t('Balance', 526); d.nl(1.6); };
+    const small = (s, x = 125) => d.t(s, x, { size: 7 });
+    head();
+    const truth = [];
+    tx.forEach((t, i) => {
+      if (d.y > 690) { d.newPage(); head(); }
+      const name = t.lines[0], v = i % 4;
+      d.t(mdy(t.date), 43); d.t(name, 125); d.t(usd(t.amount), t.amount < 0 ? 335 : 417); d.t(usd(t.bal), 526); d.nl(0.6);
+      let desc = name;
+      if (t.amount > 0) { if (v < 2) { small('From: *0000'); d.nl(0.5); desc += ' From: *0000'; } }
+      else if (v === 1) { small('Total without Fees'); small(usd(t.amount), 335); d.nl(0.5); small('To: MERCHANT, City-a, ST'); d.nl(0.5); small('Card: 000000******0000'); d.nl(0.5); }
+      else if (v === 2) {
+        small('Standard Exchange Rate outside market hours: $0.62'); d.nl(0.5); desc += ' Standard Exchange Rate outside market hours: $0.62';
+        small('Total without Fees'); small(usd(-t.amount - 62), 335); d.nl(0.5);
+        small('Kestrel Rate $1.00 = 7.19 CNY (ECB rate* $1.00 = 7.21 CNY)'); small(`${US(Math.round((-t.amount - 62) * 7.19))} CNY`, 335); d.nl(0.5);
+        small('To: MERCHANT*shop, City-b, CHN'); d.nl(0.5); small('Card: 000000******0000'); d.nl(0.5);
+      } else if (v === 3) { small('Card: 000000******0000'); d.nl(0.5); desc += ' Card: 000000******0000'; }
+      d.nl(1.1);
+      truth.push({ date: t.date, amount: t.amount, desc });
+    });
+    d.newPage();
+    d.t('Reverted from March 1, 2026 to March 31, 2026', 40, { bold: true, size: 12 }); d.nl(2);
+    head('Start date', false);
+    d.t('Mar 21, 2026', 43); d.t('MERCHANT C', 125); d.t('$8.96', 335); d.nl(0.6);
+    small('Total without Fees'); small('$8.96', 335); d.nl(0.5); small('To: MERCHANT C, City-c'); d.nl(0.5); small('Card: 000000******0000'); d.nl(4.5);
+    for (const [title, fee] of [['Summary of fees from March 1, 2026 to March 31, 2026', '$11.33'], ['Summary of fees (prior month): February', '$2.34'], ['Summary of fees · Year-to-Date', '$13.67']]) {
+      d.t(title, 40, { bold: true, size: 12 }); d.nl(2.4);
+      d.t('Total fees paid (total package of services fees and total fees paid)', 46); d.t(fee, 517); d.nl(2.2);
+    }
+    await d.save('summary_wrapped_reverted', truthOf(truth, { opening: open, closing: close, status: 'reconciled' }));
+  },
+  // 26. Description | Booking Date | Amount: the date stands after the description, the amounts carry their sign in
+  //     front and the currency sign behind, every row has lines of detail beneath it (one of them a second date), and
+  //     the balances are on a page of their own at the end.
+  async desc_date_amount_overview() { await descDateAmount('desc_date_amount_overview', 13); },
+  // 26b. The same in a quiet month: two rows are too few to tell a column of dates by counting them, so the heading
+  //      has to say where the date stands.
+  async desc_date_amount_quiet() { await descDateAmount('desc_date_amount_quiet', 2); },
+  // 27. A card with two currency accounts. Both are summed up before any row (previous balance, payments, purchases,
+  //     statement balance: the figures beneath their headings), on every page; then come the rows of one account after
+  //     the other with no balance between them. Credits are marked CR, and so is a balance in the customer's favour.
+  async card_two_currencies() {
+    const rows = (start, list) => list.map(([desc, amount], i) => { const trans = addDays(start, i * 3); return { date: addDays(trans, i % 2), trans, desc, amount }; });
+    const A = rows('2026-02-11', [['SHOP ALPHA LTD HONG KONG HKG 100000021131000001', -8370], ['IBANKING PAYMENT FROM 000011112222', 21550], ['CAFE BRAVO KOWLOON HKG 100000021431000007', -4625], ['Card Welcome Offer', 30000], ['PHARMACY CHARLIE HKG 100000022031000003', -11980], ['LAST STATEMENT MONTHLY CASH REBATE', 425], ['BOOKS DELTA HONG KONG HKG 100000030231000009', -2390]]);
+    const B = rows('2026-02-14', [['MERCHANT ECHO CITY-D CHN 100000021431000002', -26840], ['FPS FUND TRANSFER PAYER-A', 45509], ['MERCHANTFOXTROTWITHAVERYLONGNAMEINCITYXYZ CHN 100000030231000003', -123655], ['ODD DOLLARS', 126], ['TEA HOUSE GOLF CITY-E CHN 100000030531000004', -9915]]);
+    const prevA = 21550, prevB = 0;
+    const tot = (list) => ({ pay: list.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0), buy: -list.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0) });
+    const tA = tot(A), tB = tot(B), owedA = prevA - tA.pay + tA.buy, owedB = prevB - tB.pay + tB.buy;
+    const d = await Doc.make('Helvetica', 8.5, [595, 842]);
+    const cr = (c) => US(c) + (c < 0 ? 'CR' : '');
+    const summary = (dd, y0, no, name, prev, t, owed) => {
+      dd.t(no, 127, { y: y0 }); dd.t(name, 73, { y: y0 + 3 });
+      [['Previous Balance', 50], ['Payments/Credits', 150], ['Purchases/Debits', 230], ['Cash Advance', 315], ['Finance Charges', 395], ['Statement Balance', 480]].forEach(([h, x]) => dd.t(h, x, { y: y0 + 22 }));
+      [[US(prev), 105], [US(t.pay), 203], [US(t.buy), 290], ['0.00', 370], ['0.00', 452], [cr(owed), 545]].forEach(([v, x]) => dd.t(v, x, { y: y0 + 37, right: true }));
+    };
+    const top = (dd) => {
+      dd.t('SUMMIT PACIFIC DUAL CURRENCY', 221, { y: 46, bold: true }); dd.t('CREDIT CARD MONTHLY STATEMENT', 221, { y: 56, bold: true });
+      dd.t('Page', 500, { y: 80 }); dd.t(`${dd.pages}`, 526, { y: 80 }); dd.t('OF', 536, { y: 80 }); dd.t('2', 551, { y: 80 });
+      dd.t('CARDHOLDER A', 101, { y: 158 });
+      dd.t('Statement', 336, { y: 223 }); dd.t('9', 438, { y: 223 }); dd.t('MAR', 448, { y: 223 }); dd.t('2026', 469, { y: 223 }); dd.t('Date', 336, { y: 232 });
+      dd.t('Payment Due Date', 336, { y: 250 }); dd.t('30', 433, { y: 250 }); dd.t('MAR', 448, { y: 250 }); dd.t('2026', 469, { y: 250 });
+      dd.t('HKD27600', 443, { y: 277 });
+      summary(dd, 286, '6200-0000-1111-3006', 'HKD Account', prevA, tA, owedA);
+      summary(dd, 341, '8800-0000-1111-3006', 'RMB Account', prevB, tB, owedB);
+      dd.t('Post Date', 51, { y: 402 }); dd.t('Trans Date', 103, { y: 402 }); dd.t('Description', 237, { y: 402 }); dd.t('Transaction Reference', 391, { y: 402 }); dd.t('Debit/Credit', 511, { y: 402 });
+      dd.y = 423;
+    };
+    d.onPage = top; top(d);
+    const charges = () => {
+      d.t('*** FINANCE CHARGE ***', 142); d.nl(1.55); d.t('ANNUAL', 260); d.t('RATE', 295); d.t('APR', 367); d.nl(1.55);
+      d.t('RETAIL PURCHASE', 142); d.t('29.23%', 275); d.t('33.96%', 362); d.nl(1.55); d.t('CASH ADVANCE', 142); d.t('26.70%', 275); d.t('35.10%', 362); d.nl(1.55);
+      d.t('*-*-*-*-*-*-* LAST ITEM', 142); d.t('*-*-*-*-*-*-*', 265); d.nl(1.55);
+    };
+    const list = (ccy, no, tx) => {
+      d.t(ccy, 46); d.t(`ACCOUNT NUMBER ${no}`, 66); d.nl(1.55);
+      for (const t of tx) { d.t(D.ddmmyy(t.date), 46); d.t(D.ddmmyy(t.trans), 96); d.t(t.desc, 137); d.t(US(t.amount) + (t.amount > 0 ? 'CR' : ''), 545, { right: true }); d.nl(1.55); }
+    };
+    list('HKD', '6200-0000-1111-3006', A); charges();
+    list('RMB', '8800-0000-1111-3006', B);
+    d.t('CONTINUE TO', 198); d.t('NEXT', 260); d.t('PAGE', 285);
+    d.newPage(); charges();
+    await d.save('card_two_currencies', truthOf([...A, ...B], { opening: prevA, closing: owedA, status: 'reconciled', accounts: 2, kind: 'card' }));
+  },
+  // 28. A card with a sub-account per currency, each on pages of its own. A band at the head of every page and a slip
+  //     at its foot both repeat the statement balance; the rows start under a PREVIOUS BALANCE line, carry no year, and
+  //     mark credits with a CR that stands apart from the figure; the second sub-account runs over the page.
+  async card_subaccounts_band() {
+    const d = await Doc.make('Helvetica', 8, [595, 842]);
+    const dm = (s) => { const p = P(s); return `${z(p.d)}${MON[p.m - 1].toUpperCase()}`; };
+    const subs = [
+      { no: '0000 1234 5678 8888', name: 'HKD Sub-account', ccy: 'HKD', prev: 31746, rows: [['2026-05-20', 'IFS PAYMENT - THANK YOU', 31746], ['2026-05-24', 'CAFE-A HKG HK', -3800, 'APPLE PAY-MOBILE:4321'], ['2026-05-29', 'GROCER-B HKG HK', -12550], ['2026-06-03', 'FERRY-C HKG HK', -990, 'APPLE PAY-MOBILE:4321']] },
+      { no: '0000 1234 5678 5555', name: 'RMB Sub-account', ccy: 'CNY', prev: 52834, rows: [['2026-05-08', 'IFS PAYMENT - THANK YOU', 52834], ['2026-05-16', 'MERCHANT E CHN CN', -13627, 'UNIONPAY QR'], ['2026-05-22', 'SHOP-F CHN CN', -9148, 'REWARD+ QR'], ['2026-05-25', 'SHOP-F CHN CN', 9148, 'REWARD+ QR'], ['2026-05-30', 'MERCHANT G CHN CN', -5671], ['2026-05-31', 'HOTEL H CHN CN', -20400, 'UNIONPAY QR'], ['2026-06-01', 'TAXI J CHN CN', -3115], ['2026-06-02', 'MARKET K CHN CN', -18890, 'UNIONPAY QR']] },
+    ];
+    const truth = [];
+    let sub = null;
+    const band = () => {
+      d.t('Statement of Tidewater UnionPay Dual Currency Card', 64, { y: 64, bold: true, size: 10 });
+      d.t('Page', 490, { y: 120 }); d.t(`${d.pages} / 5`, 515, { y: 120 });
+      d.t('CARDHOLDER A', 64, { y: 147 }); d.t('FLAT 1 SAMPLE ROAD', 64, { y: 164 }); d.t('Statement Date', 411, { y: 164 });
+      d.t('SAMPLE DISTRICT', 64, { y: 176 }); d.t('03 JUN', 420, { y: 176 }); d.t('2026', 454, { y: 176 });
+      d.t('Account Number', 344, { y: 187 }); d.t('Credit Limit', 475, { y: 187 });
+      d.t('Account number', 66, { y: 243 }); d.t(sub.no, 159, { y: 243 }); d.t(sub.name, 255, { y: 243 }); d.t('Statement balance', 361, { y: 243 }); d.t(sub.ccy + US(sub.owed), 540, { y: 243, right: true });
+      d.t('Post date Trans date', 66, { y: 269 }); d.t('Description of transaction', 267, { y: 269 }); d.t(`Amount (${sub.ccy})`, 495, { y: 269 });
+      d.t('Statement date', 88, { y: 720 }); d.t('Statement balance', 197, { y: 720 });
+      d.t('03', 101, { y: 729 }); d.t('JUN 2026', 115, { y: 729 }); d.t(sub.ccy + US(sub.owed), 233, { y: 729 });
+      d.t('Please pay by', 88, { y: 747 }); d.t('28', 101, { y: 758 }); d.t('JUN 2026', 115, { y: 758 });
+      d.y = 298;
+    };
+    const info = () => {
+      d.newPage(); d.t('Information about your statement of Tidewater UnionPay Dual Currency card(s)', 64, { y: 64, bold: true, size: 10 });
+      d.t('Page', 490, { y: 120 }); d.t(`${d.pages} / 5`, 515, { y: 120 }); d.t('Payment methods', 64, { y: 147, bold: true }); d.t('Cheques should be crossed and made payable to the Bank', 64, { y: 157 });
+    };
+    subs.forEach((s, si) => {
+      sub = s; s.owed = s.prev - s.rows.reduce((a, r) => a + r[2], 0);
+      const credits = s.rows.filter((r) => r[2] > 0).reduce((a, r) => a + r[2], 0), buys = -s.rows.filter((r) => r[2] < 0).reduce((a, r) => a + r[2], 0);
+      if (si) d.newPage();
+      band();
+      d.t('PREVIOUS BALANCE', 137); d.t(US(s.prev), 555, { right: true }); d.nl(2.2);
+      d.t(`${s.no} CARDHOLDER A`, 137); d.nl(0.75);
+      s.rows.forEach(([date, desc, amount, more], i) => {
+        if (si === 1 && i === 5) { d.newPage(); band(); }
+        d.t(dm(date), 71); d.t(dm(addDays(date, -1)), 103); d.t(desc, 137); d.t(US(amount), 555, { right: true }); if (amount > 0) d.t('CR', 559);
+        d.nl(0.75);
+        if (more) { d.t(more, 137); d.nl(0.75); }
+        truth.push({ date, amount, desc: more ? `${desc} ${more}` : desc });
+      });
+      d.nl(1.3);
+      d.t('Note: "CR" means Credit transaction /', 166); d.t('balance', 348); d.nl(1.5);
+      d.t(`**** REWARDCASH SUMMARY FOR CARD NUMBER ${s.no.replace(/ /g, '')} ****`, 137); d.nl(0.75);
+      d.t('REWARDCASH EARNED', 137); d.t(':', 314); d.t('5', 442); d.nl(1.5);
+      d.t('STATEMENT BALANCE', 137); d.t(US(s.owed), 555, { right: true }); d.nl(0.75);
+      d.t('***** TRANSACTION SUMMARY *****', 223); d.nl(0.75);
+      d.t('CREDIT/PAYMENT', 137); d.t(':', 314); d.t(`${US(credits)}CR`, 415); d.nl(0.75);
+      d.t('PURCHASES AND INSTALMENTS', 137); d.t(':', 314); d.t(US(buys), 415); d.nl(0.75);
+      d.t('TOTAL ACCOUNT BALANCE', 137); d.t(':', 314); d.t(US(s.owed), 415);
+      info();
+    });
+    await d.save('card_subaccounts_band', truthOf(truth.map((t) => ({ ...t, desc: t.desc })), { opening: subs[0].prev, closing: subs[0].owed, status: 'reconciled', accounts: 2, kind: 'card' }));
+  },
+  // 29. One statement, an account per currency. Each has its own heading, opens with a B/F BALANCE row and closes
+  //     with a C/F BALANCE row and a line of totals; one of them did not move at all.
+  async bank_subaccounts_bf_cf() {
+    const d = await Doc.make('Helvetica', 8, [595, 842]);
+    const top = (dd) => {
+      dd.t('CONSOLIDATED STATEMENT', 57, { y: 114, bold: true, size: 10 }); dd.t('Statement and', 443, { y: 114 }); dd.t('30 Aug, 2026', 518, { y: 114 }); dd.t('Issue Date', 443, { y: 124 });
+      dd.t('Page Number', 443, { y: 138 }); dd.t(`${dd.pages} of 2`, 545, { y: 138 }); dd.t('CUSTOMER NAME', 57, { y: 148 }); dd.t('FORM-CODE-0', 57, { y: 792, size: 6 }); dd.t('00000000', 249, { y: 792, size: 6 }); dd.y = 170;
+    };
+    d.onPage = top; top(d);
+    d.t('Account Activities', 57, { bold: true, size: 10 }); d.nl(2.3);
+    d.t('Deposits', 57, { bold: true }); d.nl(2.4);
+    const accounts = [
+      { no: '000-0-00000900', ccy: 'HKD', open: 734691, tx: makeTxns(2901, 16, '2026-08-01', 29, 734691, 0.3) },
+      { no: '000-0-00000700', ccy: 'CNY', open: 73145, tx: [] },
+      { no: '000-0-00000800', ccy: 'USD', open: 120050, tx: makeTxns(2902, 7, '2026-08-03', 26, 120050, 0) },
+    ];
+    accounts[2].tx.forEach((t, i) => { t.note = [['Service Charge', 'Deposit interest', 'Debit Card Refund'][i % 3], `Ref: FT30F00${i}`]; t.desc += ` ${t.note.join(' ')}`; });
+    for (const a of accounts) {
+      if (!d.room(9)) d.newPage();
+      const close = a.tx.length ? a.tx.at(-1).bal : a.open;
+      const inn = a.tx.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0), out = -a.tx.filter((t) => t.amount < 0).reduce((s, t) => s + t.amount, 0);
+      d.t('Multi-currencies Statement Savings Account', 59, { bold: true }); d.nl(2.5);
+      d.t(`Account No: ${a.no}`, 87); d.t(`CCY : ${a.ccy}`, 218); d.t('Account Holder(s) : CUSTOMER NAME', 315); d.nl(2);
+      const head = () => { d.t('Date', 75); d.t('Transaction Details', 178); d.t('Withdrawal', 334); d.t('Deposit', 425); d.t('Balance', 511); d.nl(1.1); };
+      head();
+      d.t(D.ddmmyyyy('2026-08-01'), 59); d.t('B/F BALANCE', 218); d.t(US(a.open), 560, { right: true }); d.nl();
+      a.tx.forEach((t) => {
+        if (!d.room(t.lines.length + 3)) { d.newPage(); head(); }
+        d.t(D.ddmmyyyy(t.date), 59); d.t(t.lines[0], 110); d.t(US(t.amount), t.amount < 0 ? 392 : 478, { right: true }); d.t(US(t.bal), 560, { right: true }); d.nl();
+        for (const l of t.lines.slice(1)) { d.t(l, 110); d.nl(); }
+        // a line of detail in two cells whose words also name columns: not a heading
+        if (t.note) { d.t(t.note[0], 110); d.t(t.note[1], 218); d.nl(); }
+      });
+      d.t(D.ddmmyyyy('2026-08-30'), 59); d.t('C/F BALANCE', 218); d.t(US(close), 560, { right: true }); d.nl(1.2);
+      d.t('Transaction Summary', 138); d.t(US(out), 392, { right: true }); d.t(US(inn), 478, { right: true }); d.nl(2.8);
+    }
+    d.t('Credit Cards', 57, { bold: true }); d.nl(2); d.t('Credit Card Account', 59); d.nl(3); d.t('Account No: 0000-0000-0000-0000', 88); d.t('CCY : HKD', 229); d.nl(4);
+    d.t('Relationship Balance', 57); d.nl(4); d.t('***** END OF STATEMENT *****', 261);
+    await d.save('bank_subaccounts_bf_cf', truthOf([...accounts[0].tx, ...accounts[2].tx], { opening: accounts[0].open, closing: accounts[0].tx.at(-1).bal, status: 'reconciled', accounts: 2 }));
+  },
+  // 30. Debit | Credit | Balance where nothing was paid in, so the Credit column is empty and its heading stands
+  //     alone, nearer to the balances than their own heading is to the debits. Balances carry "CR"; a few rows have none.
+  async debit_credit_empty_cr() {
+    const open = 2500000, r = rng(3001);
+    const names = ['Rent payment', 'Grocery run', 'Utility bill electric', 'Internet subscription', 'Pharmacy pickup', 'Restaurant lunch', 'Gym membership', 'Phone bill', 'Insurance premium', 'Fuel station', 'Parking permit', 'Hardware store'];
+    let bal = open;
+    const tx = Array.from({ length: 26 }, (_, i) => {
+      const cents = Math.floor(r() * 90000) + 900; bal -= cents;
+      const lines = i % 7 === 3 ? ['Transfer to savings', 'standing order 0042'] : [names[Math.floor(r() * names.length)]];
+      return { date: addDays('2026-02-01', i), lines, desc: lines.join(' '), amount: -cents, bal };
+    });
+    const d = await Doc.make('Helvetica', 9, [595, 842]);
+    d.y = 49; d.t('Ironbridge Mutual Bank', 72, { bold: true, size: 14 }); d.nl(1.3);
+    d.t('Monthly Statement', 77); d.nl(2);
+    const line = (a, b) => { d.t(a, 77); d.t(b, 269); d.nl(1.25); };
+    line('Statement Period:', '1 Feb 2026 to 28 Feb 2026'); line('Opening balance:', `$${US(open)} CR`); line('Closing balance:', `$${US(bal)} CR`); line('Account number:', '1234 5678 9123 4567'); d.nl(1.4);
+    d.t('Transaction Details', 77, { bold: true }); d.nl(1.8);
+    const head = () => { d.t('Date', 78, { bold: true }); d.t('Description', 150, { bold: true }); d.t('Debit', 301, { bold: true }); d.t('Credit', 368, { bold: true }); d.t('Balance', 460, { bold: true }); d.nl(1.5); };
+    head();
+    tx.forEach((t, i) => {
+      if (!d.room(4)) { d.newPage(); d.y = 60; head(); }
+      const p = P(t.date);
+      d.t(`${z(p.d)} ${MON[p.m - 1]}`, 78); d.t(t.lines[0], 150); d.t(US(t.amount), 322, { right: true }); if (i % 9 !== 5) d.t(`${US(t.bal)} CR`, 478, { right: true }); d.nl(1.4);
+      for (const l of t.lines.slice(1)) { d.t(l, 150); d.nl(1.4); }
+    });
+    await d.save('debit_credit_empty_cr', truthOf(tx, { opening: open, closing: bal, status: 'reconciled' }));
   },
 };
 

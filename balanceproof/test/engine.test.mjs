@@ -63,6 +63,27 @@ const sameResult = (a, b, why) => {
   assert.deepEqual(a.transactions.map((t) => [t.date, t.amount, t.description]), b.transactions.map((t) => [t.date, t.amount, t.description]), why);
   assert.equal(a.reconciliation.status, b.reconciliation.status, why);
 };
+test('headings and balance words in Chinese are read like the English ones, alone or beside them', async () => {
+  const pages = await loadPages(path.join(dir, 'bank_subaccounts_bf_cf.pdf')), base = parseStatement(pages);
+  assert.equal(base.meta.accounts.length, 2);
+  const words = {
+    traditional: { Date: '日期', 'Transaction Details': '進支詳情', Withdrawal: '支出', Deposit: '存入', Balance: '結餘', 'B/F BALANCE': '承上結餘', 'C/F BALANCE': '賬戶結餘' },
+    simplified: { Date: '日期', 'Transaction Details': '交易详情', Withdrawal: '支出', Deposit: '存入', Balance: '余额', 'B/F BALANCE': '承上结余', 'C/F BALANCE': '账户结余' },
+  };
+  for (const [which, zh] of Object.entries(words)) {
+    let n = 0;
+    const cjk = (it, dx, dy) => { n++; const str = zh[it.str.trim()]; return { ...it, str, x: it.x + dx, y: it.y + dy, w: it.h * str.length }; };
+    // in place of the English words
+    const alone = pages.map((p) => ({ ...p, items: p.items.map((it) => (zh[it.str.trim()] ? cjk(it, 0, 0) : it)) }));
+    assert.ok(n >= 12, 'the words really were replaced');
+    sameResult(parseStatement(alone), base, `${which} Chinese in place of English`);
+    // beside them, as bilingual statements print it: the heading on a line of its own above the English one, the
+    // balance words to the left of the English ones on the same line
+    const both = pages.map((p) => ({ ...p, items: p.items.flatMap((it) => (zh[it.str.trim()] ? [/BALANCE/.test(it.str) ? cjk(it, -108, 0) : cjk(it, 0, -10), it] : [it])) }));
+    sameResult(parseStatement(both), base, `${which} Chinese beside English`);
+  }
+});
+
 test('text drawn twice to look bold is read once', async () => {
   for (const name of ['us_3col', 'card_horizontal', 'in_newest_summary']) {
     const pages = await loadPages(path.join(dir, `${name}.pdf`));
@@ -154,8 +175,10 @@ test('pending items, before or after the statement, are read and then left out b
     for (const [where, doc] of [['after', withPage], ['before', [extra, ...pages]]]) {
       const got = parseStatement(doc);
       sameResult(base, got, `${name}, pending items ${where}`);
-      const w = got.warnings.find((x) => x.code === 'left-out');
-      assert.ok(w && /^3 lines/.test(w.msg) && /FUEL STOP 48\.00/.test(w.msg), `${name}, ${where}: the three pending items are named`);
+      // (a statement may have lines of its own that were left out: the pending items are named with them)
+      const w = got.warnings.filter((x) => x.code === 'left-out'), own = base.warnings.filter((x) => x.code === 'left-out');
+      const lines = (ws) => ws.reduce((n, x) => n + +/^\d+/.exec(x.msg)[0], 0);
+      assert.ok(lines(w) === lines(own) + 3 && w.some((x) => /FUEL STOP 48\.00/.test(x.msg)), `${name}, ${where}: the three pending items are named`);
     }
   }
 });

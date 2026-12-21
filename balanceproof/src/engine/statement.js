@@ -6,7 +6,7 @@
 // prove the result.
 import { buildLines } from './words.js';
 import { parseAmount, detectNumberStyle, matchDate, CUR_WORD, iso, isoToDays, validYMD } from './tokens.js';
-import { BAL_FORWARD, BAL_OPEN, BAL_CLOSE, TOTAL, FOOTER, SECTIONS, HDR, CARD_HINTS, BANK_HINTS, WORDS_IN, WORDS_OUT, SKIP_HARD, FRAGMENT, norm } from './lexicon.js';
+import { BAL_FORWARD, BAL_OPEN, BAL_CLOSE, TOTAL, FOOTER, SECTIONS, HDR, CARD_HINTS, BANK_HINTS, WORDS_IN, WORDS_OUT, SKIP_HARD, FRAGMENT, RULED, norm } from './lexicon.js';
 import { resolveSegment, summarize, hint } from './reconcile.js';
 
 export const printedSign = (a) => a.sign || (a.marker === 'CR' || a.marker === 'H' ? 1 : a.marker === 'DR' || a.marker === 'S' || a.marker === 'paren' ? -1 : 0);
@@ -115,7 +115,10 @@ function midDateColumn(lines) {
       const first = !rs[di - 1] && ln.words[di].x0 - ln.words[di - 1].x1 < 1.2 * ln.h ? ln.words[di - 1] : ln.words[di];
       under.push({ x0: first.x0 - 6, x1: ln.words[di].x1 + 6, page: ln.page, y: ln.y });
     }
-    for (const c of cand) if (!led && under.some((h) => h.page === c.ln.page && h.y < c.ln.y && Math.min(c.d.x1, h.x1) - Math.max(c.d.x0, h.x0) > 0)) { c.d.mid = true; c.ln.lead = c.d; c.ln.date2 = null; }
+    // (not where rows under that heading lead with a date after all; rows led by a date on another page, such as a list
+    // of pending items in a layout of its own, say nothing about this table)
+    for (const h of under) h.led = lines.some((l) => l.page === h.page && l.y > h.y && l.amts.length && l.lead && !l.blocks.length);
+    for (const c of cand) if (under.some((h) => !h.led && h.page === c.ln.page && h.y < c.ln.y && Math.min(c.d.x1, h.x1) - Math.max(c.d.x0, h.x0) > 0)) { c.d.mid = true; c.ln.lead = c.d; c.ln.date2 = null; }
     return;
   }
   const n = {}; for (const c of cand) n[c.k] = (n[c.k] || 0) + 1;
@@ -213,6 +216,8 @@ function classify(ln, geo) {
       const type = BAL_FORWARD.test(text) ? 'forward' : BAL_OPEN.test(text) ? 'open' : 'close';
       ln.bals.push({ type, cents: signedBal(ln.amts[ln.amts.length - 1]), mk: ln.amts[ln.amts.length - 1].marker });
     }
+    // "carried forward" ends a page or an account; "brought forward" starts one
+    if (/\bc\/f\b|\bcarried\s+(forward|fwd)\b/.test(text)) for (const b of ln.bals) if (b.type === 'forward') b.cf = true;
     return;
   }
   if (!ln.lead && TOTAL.test(text)) { ln.kind = 'total'; return; }
@@ -243,7 +248,14 @@ function classify(ln, geo) {
     });
     const distinct = new Set(roles.map((r) => r.role));
     const moneyRoles = ['debit', 'credit', 'balance', 'amount'].filter((r) => distinct.has(r)).length;
-    if (distinct.size >= 2 && roles.length >= 0.4 * ln.words.length && (moneyRoles >= 1 || (distinct.has('date') && distinct.has('desc')))) {
+    // Column headings stand apart from one another. Words that run on as a phrase are a line of detail under a row
+    // ("Service Charge Ref: FT30F004", "Payment reference 1234"), unless every one of them names a column.
+    const apart = !phrase || (distinct.size >= 3 && roles.length === ln.words.length);
+    // The same goes for a line with no date heading that starts where descriptions start and keeps its money words
+    // there, far from where a money column could stand ("Service Charge   Ref: FT30F004" in a two-column description).
+    const money = roles.filter((r) => ['debit', 'credit', 'balance', 'amount'].includes(r.role));
+    const detail = !distinct.has('date') && geo.descX !== null && ln.x0 >= geo.descX - 4 && money.every((r) => r.x0 < geo.descX + 0.2 * ln.pageWidth);
+    if (apart && !detail && distinct.size >= 2 && roles.length >= 0.4 * ln.words.length && (moneyRoles >= 1 || (distinct.has('date') && distinct.has('desc')))) {
       ln.kind = 'header'; ln.roles = roles; return;
     }
   }
@@ -553,7 +565,7 @@ function extractItems(lines, table, ctx) {
     else if (ln.kind === 'section') { labels = table.labels; if (!['credit', 'debit', 'neutral'].includes(ln.section)) refs = [];   // sub-headings inside one table keep its reference column
       heading = ln.ntext.replace(/[-–—(]*\s*(continued|cont'?d)\)?/g, '').trim(); }
     if (ln.kind === 'bal') {
-      if (!ln.secHard) for (const b of ln.bals) items.push({ type: 'anchor', kind: b.type, bal: b.cents, mk: b.mk, page: ln.page, y: ln.y, date: ln.lead || null });
+      if (!ln.secHard) for (const b of ln.bals) items.push({ type: 'anchor', kind: b.type, bal: b.cents, mk: b.mk, cf: b.cf, page: ln.page, y: ln.y, date: ln.lead || null });
       cur = null; pend = null; if (ln.lead) lastDate = ln.lead; lastLine = ln; continue;
     }
     if (ln.kind !== 'text') { cur = null; pend = null; lastLine = ln; continue; }
@@ -624,6 +636,8 @@ function extractItems(lines, table, ctx) {
     if (!vals.txn && vals.balance && pend == null && cur && near(cur.lastLn, ln) && !cur.vals.balance && ln.words.length - ln.amts.length <= 1) {
       cur.vals = { ...cur.vals, balance: vals.balance }; lastLine = ln; continue; // balance printed on its own line
     }
+    // "*** FINANCE CHARGE ***", "------ END ------": a line ruled off with asterisks or dashes belongs to no row
+    if (RULED.test(ln.text.trim())) { cur = null; pend = null; lastLine = ln; continue; }
     // text-only line: continuation or the start of an amount-last block
     const words = descWords(ln, [], dateCols);
     if (!words.length) { lastLine = ln; continue; }
@@ -690,7 +704,7 @@ function extractPeriod(lines, order) {
       const a = ln.dates[0], y = a.m > ln.dates[1].m ? ln.dates[1].y - 1 : ln.dates[1].y;
       if (validYMD(y, a.m, a.d)) { period = { periodStart: iso(y, a.m, a.d), periodEnd: fd[0] }; return; }
     }
-    if (fd.length >= 2 && fd[0] < fd[1] && isoToDays(fd[1]) - isoToDays(fd[0]) <= 400 && (ln.kind !== 'text' || !ln.lead || /\b(through|thru|to|period|bis|au|al|a|from)\b|[-–—]/i.test(ln.text))) {
+    if (fd.length >= 2 && fd[0] < fd[1] && isoToDays(fd[1]) - isoToDays(fd[0]) <= 400 && (ln.kind !== 'text' || !ln.lead || /\b(through|thru|to|until|till|period|bis|au|al|a|from)\b|[-–—]/i.test(ln.text))) {
       if (!ln.lead || ln.amts.length === 0 || /period|through|statement|from/i.test(ln.text)) period = { periodStart: fd[0], periodEnd: fd[1] };
     }
   });
@@ -800,7 +814,7 @@ export function parseStatement(pages, opts = {}) {
     const live = (as) => {
       let from = 0, o = null, shut = false;
       as.forEach((it, i) => {
-        if (it.kind === 'close') { if (o !== null && it.bal === o) shut = true; return; }
+        if (it.kind === 'close' || it.cf) { if (o !== null && it.bal === o) shut = true; return; }
         if (o === null) o = it.bal;
         else if (shut && it.bal !== o) { from = i; o = it.bal; shut = false; }
       });
