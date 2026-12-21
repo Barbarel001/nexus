@@ -77,6 +77,8 @@ Nothing below needs code. About 30 minutes in total if you already have a Stripe
 - **Every buyer of a product gets the same key.** Someone can pass it on. If one leaks, run `node tools/licence-key.mjs --drop HASH`, make a new key, and update the return address in Stripe. Browsers that already activated the old key stay unlocked.
 - **You are the seller.** Stripe moves the money; sales tax and VAT are yours to handle (Stripe Tax can work them out). Polar and Gumroad are merchants of record and take that off you, for a higher fee.
 - A refund does not switch a licence off.
+- A buyer who closes the tab before landing on `/activate/` has paid and has no key. They will write to you: send them the return address.
+- The return address is part of the payment page's setup, so a determined visitor may be able to read it before paying. That is the same kind of bypass as editing `localStorage` (see below), and it is accepted for the same reason.
 
 ### Using Polar or Gumroad instead (a key per buyer)
 
