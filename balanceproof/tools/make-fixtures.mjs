@@ -596,6 +596,38 @@ const gens = {
     mark('*end*daily balance detail');
     await d.save('us_amount_first', truthOf(all, { opening: open, closing: close, status: 'reconciled' }));
   },
+  // 21. Cheques listed twice: once in the activity list ("CHECK NO: 3051") and again in a "Checks paid" grid of
+  //     Check | Date | Amount repeated across the page (the last grid row holds a single cheque). Columns are headed
+  //     Amount Subtracted / Amount Added, and a line under the grid totals the cheques.
+  async us_checks_twice() {
+    const open = 523410, tx = makeTxns(211, 46, '2026-03-02', 28, open, 0.2);
+    const r = rng(212), checks = []; let no = 3051;
+    for (const t of tx) if (t.amount < 0 && t.lines.length === 1 && checks.length < 7 && r() < 0.45) { if (checks.length === 2) no++; t.no = no++; t.lines = [`CHECK NO: ${t.no}`]; t.desc = t.lines[0]; checks.push(t); }
+    const d = await Doc.make('Helvetica', 8.5); d.onPage = footer; footer(d);
+    const inn = tx.filter((t) => t.amount > 0).reduce((n, t) => n + t.amount, 0), out = -tx.filter((t) => t.amount < 0).reduce((n, t) => n + t.amount, 0);
+    d.t('Meridian Trust Bank', 40, { bold: true, size: 14 }); d.nl(2);
+    d.t('Statement period: 03/01/2026 - 03/31/2026', 40); d.nl(2);
+    d.t('CHECKING ACTIVITY', 40, { bold: true, size: 11 }); d.nl(1.6);
+    const head = () => { d.t('Date', 40, { bold: true }); d.t('Description', 85, { bold: true }); d.t('Amount Subtracted', 400, { right: true, bold: true }); d.t('Amount Added', 480, { right: true, bold: true }); d.t('Balance', 565, { right: true, bold: true }); d.nl(1.3); };
+    head();
+    d.t('03/01', 40); d.t('Beginning Balance', 85); d.t(US(open), 565, { right: true }); d.nl();
+    tx.forEach((t) => {
+      if (!d.room(t.lines.length + 1)) { d.newPage(); head(); }
+      d.t(D.mmdd(t.date), 40); d.t(t.lines[0], 85); d.t(US(t.amount), t.amount > 0 ? 480 : 400, { right: true }); d.t(US(t.bal), 565, { right: true }); d.nl();
+      for (const ln of t.lines.slice(1)) { d.t(ln, 85); d.nl(); }
+    });
+    d.t('Total Subtracted/Added', 85, { bold: true }); d.t(US(out), 400, { right: true, bold: true }); d.t(US(inn), 480, { right: true, bold: true }); d.nl();
+    d.t('03/31', 40); d.t('Ending Balance', 85); d.t(US(tx.at(-1).bal), 565, { right: true }); d.nl(2);
+    if (!d.room(9)) d.newPage();
+    d.t('CHECKS PAID', 40, { bold: true, size: 11 }); d.nl(1.6);
+    for (let k = 0; k < 3; k++) { d.t('Check', 40 + k * 180, { bold: true }); d.t('Date', 90 + k * 180, { bold: true }); d.t('Amount', 200 + k * 180, { right: true, bold: true }); }
+    d.nl(1.3);
+    checks.forEach((c, i) => { const k = i % 3; d.t(String(c.no) + (i === 2 ? '*' : ''), 40 + k * 180); d.t(D.mmdd(c.date), 90 + k * 180); d.t(US(c.amount), 200 + k * 180, { right: true }); if (k === 2 || i === checks.length - 1) d.nl(); });
+    d.nl(0.4);
+    d.t('* indicates gap in check number sequence', 40, { size: 7 }); d.t(`Number Checks Paid: ${checks.length}`, 300, { size: 7 }); d.t(`Totaling: $${US(checks.reduce((n, c) => n - c.amount, 0))}`, 440, { size: 7 }); d.nl();
+    if (checks.length !== 7) throw new Error(`us_checks_twice: expected 7 cheques, got ${checks.length}`);
+    await d.save('us_checks_twice', truthOf(tx, { opening: open, closing: tx.at(-1).bal, status: 'reconciled' }));
+  },
 };
 
 const only = process.argv[3];

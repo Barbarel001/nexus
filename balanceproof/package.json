@@ -11,7 +11,7 @@
     "build": "node tools/build.mjs",
     "build:preview": "node tools/build.mjs --artifact",
     "serve": "node tools/serve.mjs",
-    "check": "node tools/browser-check.mjs"
+    "check": "node tools/build.mjs && node tools/browser-check.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

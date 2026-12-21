@@ -93,12 +93,12 @@ export function resolveSegment(s, { kind, cols }) {
     if (d === b.abs) asc++;
     if (d === a.abs) desc++;
   }
-  let seq = s.seq;
+  let seq = s.seq, txns = s.txns;          // the segment itself is left as it was: it may be solved again without some rows
   const closeAny = s.close !== null ? s.close : s.closeSummary;
   const descending = desc > asc && desc >= 2;
   if (descending) {
-    s.txns.reverse();
-    seq = [...(s.open !== null ? [{ anchor: true, bal: s.open }] : []), ...s.txns, ...(closeAny !== null ? [{ anchor: true, bal: closeAny, end: true }] : [])];
+    txns = [...s.txns].reverse();
+    seq = [...(s.open !== null ? [{ anchor: true, bal: s.open }] : []), ...txns, ...(closeAny !== null ? [{ anchor: true, bal: closeAny, end: true }] : [])];
   }
   let prev = null, group = [], last = null;
   const flush = (target) => {
@@ -118,26 +118,26 @@ export function resolveSegment(s, { kind, cols }) {
     if (it.balance !== null) { flush(f * it.balance); prev = f * it.balance; }
   }
   if (group.length) flush(closeAny !== null ? f * closeAny : null);
-  for (const t of s.txns) t.amount = t.sign * t.abs;
+  for (const t of txns) t.amount = t.sign * t.abs;
 
   const tail = seq[seq.length - 1];
   const account = {
     opening: s.open,
-    closing: closeAny !== null ? closeAny : tail && tail.anchor && s.txns.length ? tail.bal : null,
+    closing: closeAny !== null ? closeAny : tail && tail.anchor && txns.length ? tail.bal : null,
     openingDerived: false,
     descending,
   };
-  if (account.opening === null && s.txns.length && s.txns[0].balance !== null) {
-    account.opening = f * (f * s.txns[0].balance - s.txns[0].amount); account.openingDerived = true;
+  if (account.opening === null && txns.length && txns[0].balance !== null) {
+    account.opening = f * (f * txns[0].balance - txns[0].amount); account.openingDerived = true;
   }
   if (account.closing === null) {
-    const lastBal = [...s.txns].reverse().find((t) => t.balance !== null);
-    if (lastBal && lastBal === s.txns[s.txns.length - 1]) { account.closing = lastBal.balance; account.closingDerived = true; }
+    const lastBal = [...txns].reverse().find((t) => t.balance !== null);
+    if (lastBal && lastBal === txns[txns.length - 1]) { account.closing = lastBal.balance; account.closingDerived = true; }
   }
   const check = { ...account, closing: account.closingDerived ? null : account.closing };
-  Object.assign(account, verifyAccount(s.txns, check, kind));
+  Object.assign(account, verifyAccount(txns, check, kind));
   account.chainRows = account.rowsVerified;
-  return { rows: s.txns, account };
+  return { rows: txns, account };
 }
 
 const RANK = { reconciled: 0, chain: 1, unverifiable: 2, mismatch: 3 };

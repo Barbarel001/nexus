@@ -6,7 +6,7 @@
 // prove the result.
 import { buildLines } from './words.js';
 import { parseAmount, detectNumberStyle, matchDate, CUR_WORD, iso, isoToDays, validYMD } from './tokens.js';
-import { BAL_FORWARD, BAL_OPEN, BAL_CLOSE, TOTAL, FOOTER, SECTIONS, HDR, CARD_HINTS, norm } from './lexicon.js';
+import { BAL_FORWARD, BAL_OPEN, BAL_CLOSE, TOTAL, FOOTER, SECTIONS, HDR, CARD_HINTS, BANK_HINTS, WORDS_IN, WORDS_OUT, norm } from './lexicon.js';
 import { resolveSegment, summarize } from './reconcile.js';
 
 export const printedSign = (a) => a.sign || (a.marker === 'CR' || a.marker === 'H' ? 1 : a.marker === 'DR' || a.marker === 'S' || a.marker === 'paren' ? -1 : 0);
@@ -148,7 +148,7 @@ function classify(ln, geo) {
     return;
   }
   if (!ln.lead && TOTAL.test(text)) { ln.kind = 'total'; return; }
-  if (!ln.lead && !ln.amts.length) {
+  if (!ln.lead && !ln.amts.length && !ln.dates.length) {   // a line that carries a date is a value, not a column heading
     const roles = [];
     ln.words.forEach((w) => {
       for (const part of w.str.toLowerCase().replace(/[():*]/g, '').split('/')) {
@@ -173,11 +173,39 @@ function classify(ln, geo) {
   }
 }
 
+// A dated line with no table around it (no other dated line nearby, no column or section heading just above it) is more
+// likely a sentence that happens to start with a date than a transaction. Such a line may not shape the columns, and
+// the balance proof decides later whether it stays.
+function markStrays(lines) {
+  lines.forEach((ln, i) => {
+    if (!ln.lead || ln.kind !== 'text' || ln.blocks.length) return;
+    for (let j = Math.max(0, i - 8); j <= Math.min(lines.length - 1, i + 8); j++) {
+      const o = lines[j];
+      if (j === i || o.page !== ln.page) continue;
+      if ((o.lead && (o.kind === 'text' || o.kind === 'bal')) || (o.blocks && o.blocks.length)) return;
+      if (j < i && j >= i - 3 && (o.kind === 'header' || (o.kind === 'section' && o.section !== 'skip'))) return;
+    }
+    ln.stray = true;
+  });
+}
+// A sentence: some amount on the line has words on both sides of it.
+function isSentence(ln) {
+  const word = (w, k) => ln.used[k] === 0 && /[A-Za-zÀ-ÿ]{2,}/.test(w.str);
+  return ln.amts.some((a) => {
+    let left = 0, right = 0;
+    ln.words.forEach((w, k) => { if (!word(w, k)) return; if (w.x1 <= a.x0) left++; else if (w.x0 >= (a.x1m || a.x1)) right++; });
+    return left >= 2 && right >= 2;
+  });
+}
+
 function detectKind(lines, opts) {
   if (opts.kind === 'bank' || opts.kind === 'card') return opts.kind;
-  const hit = new Set();
-  for (const ln of lines) CARD_HINTS.forEach((re, i) => { if (re.test(ln.ntext)) hit.add(i); });
-  return hit.size >= 3 ? 'card' : 'bank';
+  const hit = new Set(), bank = new Set();
+  for (const ln of lines) {
+    CARD_HINTS.forEach((re, i) => { if (re.test(ln.ntext)) hit.add(i); });
+    BANK_HINTS.forEach((re, i) => { if (re.test(ln.ntext)) bank.add(i); });
+  }
+  return hit.size >= 3 && hit.size >= bank.size + 2 ? 'card' : 'bank';
 }
 
 // ------------------------------------------------------------ columns
@@ -197,7 +225,8 @@ function findColumns(lines) {
   let lastDatedPage = -1, since = 99;
   for (const ln of lines) {
     if (ln.kind !== 'text' || ln.blocks.length) { if (ln.kind !== 'text') since = 99; continue; }
-    if (ln.lead) { lastDatedPage = ln.page; since = 0; if (ln.amts.length) tl.push(ln); }
+    if (ln.lead && ln.stray) since = 99;
+    else if (ln.lead) { lastDatedPage = ln.page; since = 0; if (ln.amts.length) tl.push(ln); }
     else if (ln.amts.length && ln.page === lastDatedPage && since <= 6) { tl.push(ln); since++; }
     else since++;
   }
@@ -399,6 +428,7 @@ function extractItems(lines, table, ctx) {
     return keep;
   };
   let heading = '', dateHeading = '';   // the heading in force, and the heading under which the last dated row was seen
+  let apart = {};                       // { stray: true } while the last dated line stood apart from any table
   for (const ln of lines) {
     if (ln.kind === 'header' && ln.scope) { labels = ln.scope.labels; refs = ln.scope.refs; }
     else if (ln.kind === 'section') { labels = table.labels; refs = []; heading = ln.ntext.replace(/[-–—(]*\s*(continued|cont'?d)\)?/g, '').trim(); }
@@ -414,28 +444,29 @@ function extractItems(lines, table, ctx) {
         for (const b of ln.blocks) {
           const mid = ln.words.slice(b.from, b.to).filter((w, k) => ln.used[b.from + k] === 0 && /^\d{2,9}\*?$/.test(w.str));
           const no = mid.length ? mid[0].str.replace('*', '') : '';
-          items.push({ type: 'txn', date: b.date, vals: { amount: b.amt, txn: true, any: true }, parts: [no ? `Check ${no}` : 'Check'], checkNo: no, page: ln.page, y: ln.y, sec: 'checks', lines: 1, forced: -1 });
+          items.push({ type: 'txn', date: b.date, vals: { amount: b.amt, txn: true, any: true }, parts: [no ? `Check ${no}` : 'Check'], checkNo: no, page: ln.page, y: ln.y, sec: 'checks', lines: 1, forced: -1, grid: true });
         }
       }
       continue;
     }
 
     const vals = rowValues(ln, cols, labels);
+    if (ln.lead && (ln.stray || ln.sec === 'skip') && isSentence(ln)) { cur = null; pend = null; lastLine = ln; continue; }
     if (ln.lead) {
-      lastDate = ln.lead; dateHeading = heading;
+      lastDate = ln.lead; dateHeading = heading; apart = ln.stray ? { stray: true } : {};
       const words = descWords(ln, vals.usedAmts, dateCols);
       if (vals.any) {
         const hasText = words.some((w) => /[A-Za-zÀ-ÿ]/.test(w.str));
         if (!hasText && (ln.sec === 'skip' || (firstHeader && ln.idx < firstHeader.idx))) { cur = null; pend = null; lastLine = ln; continue; }
         if (!vals.txn && vals.balance) {   // a balance with no movement: an anchor row
-          items.push({ type: 'anchor', kind: 'forward', bal: signedBal(vals.balance), page: ln.page, y: ln.y, date: ln.lead });
+          if (!ln.stray) items.push({ type: 'anchor', kind: 'forward', bal: signedBal(vals.balance), page: ln.page, y: ln.y, date: ln.lead });
           cur = null; pend = null; lastLine = ln; continue;
         }
-        const t = push(ln, ln.lead, vals, words);
-        if (ln.sec === 'checks') { const m = /^(\d{2,9})\*?$/.exec(t.ref || (ln.lead.wi === 1 ? ln.words[0].str : (words[0] || {}).str || '')); if (m) { t.checkNo = m[1]; if (!/[A-Za-z]/.test(t.parts.join(''))) t.parts = [`Check ${m[1]}`]; } }
+        const t = push(ln, ln.lead, vals, words, apart);
+        if (ln.sec === 'checks') { const m = /^(\d{2,9})\*?$/.exec(t.ref || (ln.lead.wi === 1 ? ln.words[0].str : (words[0] || {}).str || '')); if (m) { t.checkNo = m[1]; if (!/[A-Za-z]/.test(t.parts.join(''))) { t.parts = [`Check ${m[1]}`]; t.grid = true; } } }
         pend = null;
       } else if (amountLast && words.length) {
-        pend = { ln, date: ln.lead, words: [...words], first: ln, last: ln, n: 1 }; cur = null;
+        pend = { ln, date: ln.lead, words: [...words], first: ln, last: ln, n: 1, extra: apart }; cur = null;
       } else { cur = null; pend = null; }
       lastLine = ln; continue;
     }
@@ -444,14 +475,14 @@ function extractItems(lines, table, ctx) {
     if (vals.txn && (pend || (lastDate && lastLine && near(lastLine, ln) && ln.sec !== 'skip'))) {
       const words = descWords(ln, vals.usedAmts, dateCols);
       if (pend && near(pend.last, ln)) {
-        const t = push(pend.first, pend.date, vals, [...pend.words, ...words]);
+        const t = push(pend.first, pend.date, vals, [...pend.words, ...words], pend.extra || apart);
         t.lines = pend.n + 1; t.lastLn = ln;
       } else if (words.length || amountLast) {
         // No dated row has been seen under this heading (an interest charge listed on its own): the row has no date to inherit,
         // so it is dated at the end of the statement later on. A line of 0.00 with no date is not a transaction at all.
         const own = dateHeading === heading;
         const zero = vals.usedAmts.length > 0 && vals.usedAmts.every((a) => a.cents === 0);
-        if (own || !zero) { const t = push(ln, own ? lastDate : null, vals, words, own ? { inherited: true } : { undated: true }); t.lastLn = ln; }
+        if (own || !zero) { const t = push(ln, own ? lastDate : null, vals, words, own ? { inherited: true, ...apart } : { undated: true }); t.lastLn = ln; }
       }
       pend = null; lastLine = ln; continue;
     }
@@ -463,7 +494,7 @@ function extractItems(lines, table, ctx) {
     if (!words.length) { lastLine = ln; continue; }
     if (amountLast) {
       if (pend && near(pend.last, ln) && pend.n < 8) { pend.words.push(...words); pend.last = ln; pend.n++; }
-      else if (lastDate && lastLine && near(lastLine, ln) && (cur || pend)) { pend = { ln, date: lastDate, words: [...words], first: ln, last: ln, n: 1, inherited: true }; }
+      else if (lastDate && lastLine && near(lastLine, ln) && (cur || pend)) { pend = { ln, date: lastDate, words: [...words], first: ln, last: ln, n: 1, inherited: true, extra: apart }; }
       else pend = null;
       cur = null;
     } else if (cur && cur.lines < 7 && near(cur.lastLn, ln)) {
@@ -573,7 +604,8 @@ export function parseStatement(pages, opts = {}) {
   const geo = { descX: dx.length >= 3 ? dx[Math.floor(dx.length / 2)] : null };
   for (const ln of lines) classify(ln, geo);
   summaryAcross(lines);
-  const kind = detectKind(lines, opts);
+  markStrays(lines);
+  let kind = detectKind(lines, opts);
   const order = detectDateOrder(lines, {}, opts, ctx);
   const meta = { kind, numberStyle: style, dateOrder: order, pages: pages.length, ...extractPeriod(lines, order) };
   const cur = /[£]/.test(lines.map((l) => l.text).join(' ').slice(0, 20000)) ? 'GBP' : null;
@@ -605,23 +637,79 @@ export function parseStatement(pages, opts = {}) {
   });
   const live = segs.filter((s) => s.txns.length);
   const warnings = [];
-  const transactions = [];
-  const accounts = [];
-  live.forEach((s, si) => {
-    const res = resolveSegment(s, { kind, cols: table.cols });
-    accounts.push(res.account);
-    for (const t of res.rows) {
-      transactions.push({
-        id: transactions.length + 1, account: si + 1, date: t.iso, description: joinDesc(t.parts), amount: t.amount,
-        balance: t.balance, ref: t.checkNo || t.ref || '', page: t.page + 1, verified: t.verified, flags: t.flags || [],
-      });
+  const show = (t) => `\u201c${[t.iso || '', joinDesc(t.parts), (t.abs / 100).toFixed(2)].filter(Boolean).join(' ')}\u201d (page ${t.page + 1})`;
+
+  // The statement's own balances decide which doubtful rows belong. Nothing is left out unless the rest then adds up,
+  // and everything left out is named in a warning.
+  const settle = (s, k) => {
+    const out = new Set(), notes = [];
+    const run = () => resolveSegment(out.size ? { ...s, txns: s.txns.filter((t) => !out.has(t)), seq: s.seq.filter((x) => !out.has(x)) } : s, { kind: k, cols: table.cols });
+    const proven = (r) => r.account.status === 'reconciled' || r.account.status === 'chain';
+    const without = (rows) => { rows.forEach((t) => out.add(t)); const r = run(); if (proven(r)) return r; rows.forEach((t) => out.delete(t)); return null; };
+    let res = run();
+    // (a) A cheque summary that repeats cheques already in the transaction list.
+    const grid = s.txns.filter((t) => t.grid);
+    if (grid.length) {
+      const rest = s.txns.filter((t) => !t.grid);
+      const hasNo = (t, no) => !!no && (t.checkNo === no || t.ref === no || new RegExp(`(^|\\D)0*${no}(\\D|$)`).test(t.parts.join(' ')));
+      const byNo = grid.filter((g) => rest.some((t) => t.abs === g.abs && hasNo(t, g.checkNo)));
+      const twins = grid.filter((g) => rest.some((t) => t.abs === g.abs && (hasNo(t, g.checkNo) || t.iso === g.iso)));
+      if (byNo.length === grid.length) { grid.forEach((t) => out.add(t)); res = run(); notes.push({ code: 'checks-twice', rows: grid }); }
+      else if (res.account.status === 'mismatch' && twins.length) { const r = without(twins); if (r) { res = r; notes.push({ code: 'checks-twice', rows: twins }); } }
     }
-  });
+    // (b) Lines that stand apart from every table.
+    const strays = s.txns.filter((t) => t.stray && !out.has(t));
+    if (res.account.status === 'mismatch' && strays.length) {
+      let r = without(strays), gone = strays;
+      if (!r && strays.length > 1 && strays.length <= 8) for (const t of strays) { r = without([t]); if (r) { gone = [t]; break; } }
+      if (r) { res = r; notes.push({ code: 'left-out', rows: gone }); }
+    }
+    const loose = res.account.status === 'reconciled' ? [] : res.rows.filter((t) => t.stray && t.verified !== true);
+    if (loose.length) notes.push({ code: 'apart', rows: loose });
+    return { res, notes };
+  };
+  const build = (k) => {
+    const transactions = [], accounts = [], notes = [];
+    live.forEach((s, si) => {
+      const { res, notes: n } = settle(s, k);
+      accounts.push(res.account); notes.push(...n);
+      for (const t of res.rows) {
+        transactions.push({
+          id: transactions.length + 1, account: si + 1, date: t.iso, description: joinDesc(t.parts), amount: t.amount,
+          balance: t.balance, ref: t.checkNo || t.ref || '', page: t.page + 1, verified: t.verified, flags: [...(t.flags || []), ...(t.stray ? ['apart'] : [])],
+        });
+      }
+    });
+    return { transactions, accounts, notes, status: summarize(transactions, accounts, k).status };
+  };
+  // Which way round? A deposit is money in and a fee is money out whatever the account. When the rows contradict their own
+  // words, the statement was probably taken for the wrong kind of account (a bank statement that mentions card terms).
+  const wordSign = (d) => { const t = norm(d); return WORDS_IN.test(t) ? (/\bfees?\b|\bcharges?\b/.test(t) ? 0 : 1) : WORDS_OUT.test(t) ? -1 : 0; };
+  const lean = (rows) => { let agree = 0, against = 0; for (const t of rows) { const w = wordSign(t.description); if (!w || !t.amount) continue; if ((t.amount > 0) === (w > 0)) agree++; else against++; } return { agree, against }; };
+  const RANK = { reconciled: 0, chain: 1, unverifiable: 2, mismatch: 3 };
+  let out = build(kind), tilt = lean(out.transactions);
+  if (opts.kind !== 'bank' && opts.kind !== 'card' && tilt.against >= 4 && tilt.against >= 3 * tilt.agree) {
+    const other = kind === 'card' ? 'bank' : 'card';
+    const alt = build(other), tilt2 = lean(alt.transactions);
+    if (tilt2.agree >= 3 * tilt2.against && RANK[alt.status] <= RANK[out.status]) {
+      warnings.push({ code: 'kind-by-words', msg: `Read as a ${other === 'bank' ? 'bank account' : 'card account'}. The wording pointed to a ${kind === 'bank' ? 'bank account' : 'card'}, but deposits, refunds and fees only come out the right way round this way.` });
+      out = alt; tilt = tilt2; kind = other; meta.kind = other;
+    } else out = build(kind);          // solving rewrites the rows: put this reading back
+  }
+  const { transactions, accounts } = out;
   if (!nWords) warnings.push({ code: 'no-text', msg: 'This PDF has no text layer (it is a scan or photo). Text-based PDFs downloaded from online banking work best.' });
   else if (!transactions.length) warnings.push({ code: 'no-rows', msg: 'No transaction table was recognised in this PDF.' });
   if (unresolvedDates) warnings.push({ code: 'dates', msg: `${unresolvedDates} row(s) have a date that could not be read.` });
   if (table.cols.some((c) => c.guess && (c.label === 'debit' || c.label === 'credit')) && !accounts.some((a) => a.chainRows > 0))
     warnings.push({ code: 'sign-guess', msg: 'Column headers were not recognised and there is no running balance, so money-in / money-out was assigned by column position. Check the signs.' });
+  if (tilt.against >= 4 && tilt.against >= 3 * tilt.agree)
+    warnings.push({ code: 'orientation', msg: `Money in and money out may be the wrong way round: ${tilt.against} rows contradict their own descriptions (a deposit shown as money out, a fee as money in). Check the signs.` });
+  for (const n of out.notes) {
+    const k = n.rows.length, list = n.rows.slice(0, 4).map(show).join('; ') + (k > 4 ? `; and ${k - 4} more` : '');
+    if (n.code === 'checks-twice') warnings.push({ code: n.code, msg: `The cheque summary repeats ${k} cheque${k === 1 ? '' : 's'} already in the transaction list. ${k === 1 ? 'It is' : 'They are'} counted once.` });
+    else if (n.code === 'left-out') warnings.push({ code: n.code, msg: `${k} line${k === 1 ? '' : 's'} that looked like ${k === 1 ? 'a transaction was' : 'transactions were'} left out, because the statement only adds up without ${k === 1 ? 'it' : 'them'}: ${list}.` });
+    else if (n.code === 'apart') warnings.push({ code: n.code, msg: `${k} row${k === 1 ? ' stands' : 's stand'} apart from the transaction tables and no balance confirms ${k === 1 ? 'it' : 'them'}. Check that ${k === 1 ? 'it belongs' : 'they belong'}: ${list}.` });
+  }
   if (live.length > 1) warnings.push({ code: 'multi-account', msg: `This PDF contains ${live.length} accounts. Each one is reconciled separately.` });
   meta.accounts = accounts;
   meta.amountLast = amountLast;

@@ -100,6 +100,97 @@ test('the result does not depend on scale, order, position or sub-point jitter',
 });
 
 // ---- the scrambled copy used for bug reports
+// Real statements carry pages that are not transactions: notices, fee schedules, rewards, payment slips. Build such a
+// page out of plain words (one item per word) and add it to the end of a statement.
+const extraPage = (pages, kind, variant) => {
+  const p0 = pages[0], items = [];
+  const amtX = Math.max(...pages.flatMap((p) => p.items.filter((i) => /^\(?-?[$£€]?\d[\d.,\u00a0 ]*[.,]\d{2}\)?(CR|DR)?-?$/.test(i.str)).map((i) => i.x + i.w)));
+  let y = 60; const nl = (k = 1) => { y += 11 * k; };
+  const line = (text, x, h = 8) => { let cx = x; for (const w of text.split(' ')) { const ww = w.length * h * 0.5; items.push({ str: w, x: cx, y, w: ww, h }); cx += ww + h * 0.28; } };
+  const right = (text, xr, h = 8) => { const ww = text.length * h * 0.5; items.push({ str: text, x: xr - ww, y, w: ww, h }); };
+  if (variant === 'notices') {
+    line('Important Information About Your Account', 40, 10); nl(1.6);
+    const said = kind === 'card'
+      ? ['Effective 02/15/2026 the late payment fee will be up to $40.00 for accounts with a balance above $1,500.00.', '02/15/2026 is the last day to dispute a charge of $50.00 or more shown on this statement.', 'If you make only the minimum payment each period you will pay about $1,234.00 more in interest.', 'If you have questions call 1-800-555-0100 by 03/01/2026 or write to PO Box 1234, Springfield.', 'A returned payment fee of up to $35.00 may apply, with a maximum of 3 per year ($105.00).']
+      : ['Effective 02/15/2026 the monthly maintenance fee will be $15.00 for accounts with a balance below $1,500.00.', '02/15/2026 is the last day to dispute a charge of $50.00 or more shown on this statement.', 'Your annual percentage yield earned this period was 0.01%. Interest paid year to date: $1.23', 'If you have questions call 1-800-555-0100 by 03/01/2026 or write to PO Box 1234, Springfield.', 'Overdraft fees of up to $35.00 per item may apply, with a maximum of 3 per day ($105.00).', 'Deposits are insured up to $250,000.00 per depositor.'];
+    for (const t of said) { line(t, 40); nl(); }
+  } else if (variant === 'fee schedule') {
+    line('Fee Schedule', 40, 10); nl(1.6);
+    for (const [a, b] of [['Wire transfer (domestic)', '30.00'], ['Wire transfer (international)', '45.00'], ['Stop payment', '35.00'], ['Paper statement', '2.00'], ['Returned item', '36.00']]) { line(a, 40); right(b, amtX); nl(); }
+  } else if (variant === 'rewards') {
+    line('Rewards Summary', 40, 10); nl(1.6);
+    for (const [a, b] of [['Previous points balance', '12,345'], ['Points earned this period', '1,204'], ['Points redeemed', '0'], ['Cash back earned this period', '$8.76'], ['Cash back year to date', '$104.20']]) { line(a, 40); right(b, amtX); nl(); }
+  } else if (variant === 'slip') {   // a payment slip whose last line looks exactly like a transaction
+    line('Payment Coupon', 40, 10); nl(1.6);
+    line('Payment Due Date', 40); right('02/08/2026', 300); nl();
+    line('Minimum Payment Due', 40); right('$35.00', 300); nl();
+    line('Amount Enclosed', 40); right('$', 300); nl(2);
+    line('02/08/2026', 40); line('Please pay by this date', 100); right('35.00', amtX); nl();
+  }
+  return [...pages, { width: p0.width, height: p0.height, items }];
+};
+
+test('pages that are not transactions change nothing: notices, fee schedules, rewards, payment slips', async () => {
+  for (const name of names) {
+    const pages = await loadPages(path.join(dir, `${name}.pdf`)), base = parseStatement(pages);
+    for (const variant of ['notices', 'fee schedule', 'rewards', 'slip']) {
+      const got = parseStatement(extraPage(pages, base.meta.kind, variant));
+      assert.equal(got.meta.kind, base.meta.kind, `${name} + ${variant}: account type`);
+      sameResult(base, got, `${name} + ${variant}`);
+    }
+  }
+});
+
+test('a line that only looks like a transaction is left out by the proof, and named', async () => {
+  const pages = await loadPages(path.join(dir, 'card.pdf')), base = parseStatement(pages);
+  const got = parseStatement(extraPage(pages, 'card', 'slip'));
+  assert.equal(got.reconciliation.status, 'reconciled');
+  assert.equal(got.transactions.length, base.transactions.length);
+  const w = got.warnings.find((x) => x.code === 'left-out');
+  assert.ok(w && /Please pay by this date 35\.00/.test(w.msg), 'the line left out is quoted in a warning');
+});
+
+test('a stray line is kept, and flagged, when no balance can decide', async () => {
+  // online-banking export: no opening or closing balance, a running balance on every row
+  const pages = await loadPages(path.join(dir, 'newest_first.pdf')), base = parseStatement(pages);
+  const got = parseStatement(extraPage(pages, 'bank', 'slip'));
+  const extra = got.transactions.filter((t) => t.flags.includes('apart'));
+  if (got.transactions.length === base.transactions.length) assert.equal(extra.length, 0);   // the chain threw it out
+  else { assert.equal(extra.length, 1); assert.ok(got.warnings.some((x) => x.code === 'apart' || x.code === 'left-out')); }
+});
+
+test('cheques listed in the activity and again in a summary are counted once', async () => {
+  const res = parseStatement(await loadPages(path.join(dir, 'us_checks_twice.pdf')));
+  assert.equal(res.reconciliation.status, 'reconciled');
+  assert.equal(res.transactions.filter((t) => /CHECK NO/.test(t.description)).length, 7);
+  assert.ok(!res.transactions.some((t) => /^Check \d+$/.test(t.description)), 'no second copy of a cheque');
+  assert.ok(res.warnings.some((w) => w.code === 'checks-twice'));
+  // the same grid is the only listing in a sectioned statement: there it must stay
+  const sec = parseStatement(await loadPages(path.join(dir, 'us_sections.pdf')));
+  assert.equal(sec.transactions.filter((t) => /^Check \d+$/.test(t.description)).length, 5);
+  assert.ok(!sec.warnings.some((w) => w.code === 'checks-twice'));
+});
+
+test('a bank statement that uses card wording is still read as a bank account', async () => {
+  const pages = await loadPages(path.join(dir, 'us_3col.pdf')), base = parseStatement(pages);
+  assert.equal(base.meta.kind, 'bank');
+  // four card terms on a page of marketing: the deposit-account wording still outweighs them
+  const got = parseStatement(extraPage(pages, 'bank', 'slip'));
+  assert.equal(got.meta.kind, 'bank');
+  sameResult(base, got, 'us_3col + card wording');
+  // forced the wrong way, the rows contradict their own words, and the result says so
+  const wrong = parseStatement(pages, { kind: 'card' });
+  assert.ok(wrong.warnings.some((w) => w.code === 'orientation'), 'reading a bank statement as a card is flagged');
+  assert.ok(!base.warnings.some((w) => w.code === 'orientation'));
+});
+
+test('"Apr" in a date is the month, not the card term APR', async () => {
+  const { CARD_HINTS } = await import('../src/engine/lexicon.js');
+  const apr = CARD_HINTS.find((re) => re.test('your apr is 19.99%'));
+  for (const t of ['02 apr 2026 transfer', 'apr 14 purchase', '14-apr-2026', 'apr. 3 coffee', '3 apr']) assert.ok(!apr.test(t), t);
+  for (const t of ['purchase apr 19.99%', 'annual percentage rate (apr)', 'your apr is']) assert.ok(apr.test(t), t);
+});
+
 test('a scrambled copy gives the same result for every layout', async () => {
   for (const name of names) {
     const pages = await loadPages(path.join(dir, `${name}.pdf`));
