@@ -23,7 +23,7 @@ li button{min-height:40px;padding:4px 10px;flex:none}.mut{color:var(--mut)}video
 <div id="msg" role="status" aria-live="assertive"></div>
 <video id="cam" playsinline muted hidden></video>
 <section id="in">
- <form id="fin"><label for="cin">Cliente (casillero o nombre)</label><input id="cin" list="clients" autocomplete="off">
+ <form id="fin"><label for="cin">Cliente (como en la etiqueta)</label><input id="cin" list="clients" autocomplete="off">
  <label for="tin">Tracking del paquete</label><input id="tin" autocomplete="off" autocapitalize="characters">
  <div class="row"><button class="pri">Registrar</button><button type="button" class="camb">Usar cámara</button></div></form>
  <h2>Últimos recibidos</h2><ul id="recent"></ul>
@@ -53,7 +53,11 @@ let tab='in',stream=null,timer=null;
 const has=t=>Object.prototype.hasOwnProperty.call(S.pk,t),now=()=>new Date().toISOString();
 // USPS antepone 420+ZIP en el código de barras, pero no en el número impreso.
 const track=s=>{s=s.toUpperCase().replace(/[^A-Z0-9]/g,'');const m=s.match(/^420\d{5}(?:\d{4})?(9\d{21})$/);return m?m[1]:s};
-const name=s=>s.trim().replace(/\s+/g,' ').toUpperCase();
+const name=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
+function dist(a,b){let p=[...Array(b.length+1).keys()];for(let i=1;i<=a.length;i++){const c=[i];for(let j=1;j<=b.length;j++)c[j]=Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]===b[j-1]?0:1));p=c}return p[b.length]}
+// Mismo nombre en otro orden, con partes de menos o con hasta dos letras cambiadas. Si los números difieren, son otro cliente.
+function similar(c){const w=x=>x.split(' ').sort(),d=x=>x.replace(/\D/g,''),A=w(c);return names().filter(n=>{if(d(n)&&d(c)&&d(n)!==d(c))return false;const B=w(n);
+ return A.every(x=>B.includes(x))||B.every(x=>A.includes(x))||dist(A.join(' '),B.join(' '))<=2})}
 const names=()=>[...new Set(Object.values(S.pk).map(p=>p.client))].sort();
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){say('bad','NO SE GUARDÓ','El dispositivo no permite guardar. Descarga el CSV antes de cerrar.')}}
 function beep(ok){try{const a=beep.a||(beep.a=new AudioContext()),o=a.createOscillator();o.frequency.value=ok?900:220;o.connect(a.destination);o.start();o.stop(a.currentTime+(ok?.1:.5))}catch(e){}if(!ok&&navigator.vibrate)navigator.vibrate([200,80,200])}
@@ -74,10 +78,11 @@ function draw(){
  list('errs',S.errs.slice(-30).reverse().map(e=>[new Date(e.at).toLocaleString('es')+' · '+e.kind+' · '+e.tracking+' · '+e.detail]),'Sin avisos.');
  list('boxes',S.boxes.slice(-30).reverse().map(b=>[b.client+' · '+b.items.length+' paquetes · '+new Date(b.closed).toLocaleString('es')]),'Ninguna todavía.')}
 function receive(raw){const t=track(raw),c=name($('cin').value);$('tin').value='';
- if(!c){say('warn','FALTA EL CLIENTE','Escribe el casillero o el nombre.');$('cin').focus();return}
+ if(!c){say('warn','FALTA EL CLIENTE','Escribe el nombre de la etiqueta.');$('cin').focus();return}
  if(!t){say('warn','FALTA EL TRACKING');return}
  if(has(t)){S.pk[t].client===c?say('warn','YA ESTABA REGISTRADO',t+' · '+c):say('bad','YA ES DE OTRO CLIENTE',t+' está a nombre de '+S.pk[t].client);return}
- if(names().length&&!names().includes(c)&&!confirm('«'+c+'» es un cliente nuevo. ¿Está bien escrito?'))return;
+ const like=names().includes(c)?[]:similar(c);
+ if(names().length&&!names().includes(c)&&!confirm(like.length?'«'+c+'» se parece a:\n'+like.slice(0,5).join('\n')+'\n\n¿Es OTRO cliente distinto? Si es el mismo, cancela y elige su nombre de la lista.':'«'+c+'» es un cliente nuevo. ¿Está bien escrito?')){$('tin').value=raw;$('cin').focus();$('cin').select();return}
  S.pk[t]={client:c,at:now(),box:null};say('ok','REGISTRADO',t+' · '+c);draw()}
 function check(raw){const t=track(raw);$('tbox').value='';if(!t)return;
  if(!S.cur){say('warn','ABRE UNA CAJA PRIMERO');return}
@@ -86,7 +91,7 @@ function check(raw){const t=track(raw);$('tbox').value='';if(!t)return;
  else if(S.pk[t].box)say('warn','YA ESTÁ EN UNA CAJA',t);
  else{S.pk[t].box=S.cur.id;S.cur.items.push(t);const m=missing().length;say('ok','CORRECTO',m?'Faltan '+m+'.':'Caja completa.')}
  draw()}
-$('fin').onsubmit=e=>{e.preventDefault();if($('cin').value&&!$('tin').value){$('tin').focus();return}receive($('tin').value);if($('cin').value)$('tin').focus()};
+$('fin').onsubmit=e=>{e.preventDefault();if($('cin').value&&!$('tin').value){$('tin').focus();return}receive($('tin').value);if($('cin').value&&!$('tin').value)$('tin').focus()};
 $('fbox').onsubmit=e=>{e.preventDefault();check($('tbox').value);$('tbox').focus()};
 $('fopen').onsubmit=e=>{e.preventDefault();const c=name($('cbox').value);if(!names().includes(c)){say('warn','CLIENTE SIN PAQUETES','Revisa el nombre o registra antes sus paquetes.');return}
  S.cur={id:now()+Math.random().toString(36).slice(2,6),client:c,items:[]};$('cbox').value='';say('','Caja abierta',c);draw();$('tbox').focus()};
