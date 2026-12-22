@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verificador de reempaque</title>
+<style>
+:root{--bg:#f4f5f2;--card:#fff;--ink:#1c2321;--mut:#5c6763;--line:#d5dad6;--pri:#175c4c;--ok:#12663f;--bad:#b3141d;--warn:#8a5300}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif}
+main,header{max-width:680px;margin:auto;padding:14px}h1{font-size:1.25rem;margin:0}h2{font-size:1.05rem;margin:18px 0 6px}
+nav{display:flex;gap:6px;margin-top:12px}button{font:inherit;min-height:48px;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer}
+nav button{flex:1;padding:8px 4px}nav button[aria-current=page],.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+button:focus-visible,input:focus-visible{outline:3px solid #e0a100;outline-offset:1px}
+label{display:block;font-weight:600;margin:12px 0 4px}input{font:inherit;width:100%;min-height:50px;padding:8px 12px;border:1px solid #8b9691;border-radius:8px;background:#fff;color:var(--ink)}
+.row{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.row button{flex:1}
+#msg{min-height:92px;border-radius:10px;padding:14px;margin-top:4px;background:#e5e9e6;font-size:1.1rem;overflow-wrap:anywhere}
+#msg b{display:block;font-size:1.45rem}#msg.ok{background:var(--ok);color:#fff}#msg.bad{background:var(--bad);color:#fff}#msg.warn{background:var(--warn);color:#fff}
+ul{list-style:none;padding:0;margin:0}li{background:var(--card);border-bottom:1px solid var(--line);padding:10px 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;overflow-wrap:anywhere}
+li button{min-height:40px;padding:4px 10px;flex:none}.mut{color:var(--mut)}video{width:100%;border-radius:10px;margin-top:10px;max-height:45vh;background:#000}
+[hidden]{display:none!important}
+</style></head><body>
+<header><h1>Verificador de reempaque</h1><nav>
+<button data-tab="in">1. Recibir</button><button data-tab="box">2. Reempacar</button><button data-tab="log">3. Registro</button></nav></header>
+<main>
+<div id="msg" role="status" aria-live="assertive"></div>
+<video id="cam" playsinline muted hidden></video>
+<section id="in">
+ <form id="fin"><label for="cin">Cliente (casillero o nombre)</label><input id="cin" list="clients" autocomplete="off">
+ <label for="tin">Tracking del paquete</label><input id="tin" autocomplete="off" autocapitalize="characters">
+ <div class="row"><button class="pri">Registrar</button><button type="button" class="camb">Usar cámara</button></div></form>
+ <h2>Últimos recibidos</h2><ul id="recent"></ul>
+</section>
+<section id="box">
+ <form id="fopen"><label for="cbox">Cliente de la caja</label><input id="cbox" list="clients" autocomplete="off">
+ <div class="row"><button class="pri">Abrir caja</button></div></form>
+ <div id="cur" hidden><h2 id="btitle"></h2>
+ <form id="fbox"><label for="tbox">Escanea cada paquete antes de meterlo</label><input id="tbox" autocomplete="off" autocapitalize="characters">
+ <div class="row"><button class="pri">Comprobar</button><button type="button" class="camb">Usar cámara</button></div></form>
+ <h2>Faltan por meter</h2><ul id="miss"></ul><h2>Dentro de la caja</h2><ul id="inside"></ul>
+ <div class="row"><button id="close">Cerrar caja</button></div></div>
+</section>
+<section id="log">
+ <h2>Resultados</h2><ul id="stats"></ul>
+ <div class="row"><button id="csv">Descargar CSV</button><button id="demo">Cargar ejemplo</button><button id="wipe">Borrar todo</button></div>
+ <h2>Avisos</h2><ul id="errs"></ul><h2>Cajas cerradas</h2><ul id="boxes"></ul>
+ <p class="mut">Los datos se guardan solo en este dispositivo y navegador. No se comparten entre teléfonos.</p>
+</section>
+<datalist id="clients"></datalist>
+</main>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),KEY='reempaque-v1',fresh=()=>({pk:{},boxes:[],cur:null,errs:[]});
+let S=fresh();try{S=Object.assign(S,JSON.parse(localStorage.getItem(KEY))||{})}catch(e){}
+let tab='in',stream=null,timer=null;
+const has=t=>Object.prototype.hasOwnProperty.call(S.pk,t),now=()=>new Date().toISOString();
+// USPS antepone 420+ZIP en el código de barras, pero no en el número impreso.
+const track=s=>{s=s.toUpperCase().replace(/[^A-Z0-9]/g,'');const m=s.match(/^420\d{5}(?:\d{4})?(9\d{21})$/);return m?m[1]:s};
+const name=s=>s.trim().replace(/\s+/g,' ').toUpperCase();
+const names=()=>[...new Set(Object.values(S.pk).map(p=>p.client))].sort();
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){say('bad','NO SE GUARDÓ','El dispositivo no permite guardar. Descarga el CSV antes de cerrar.')}}
+function beep(ok){try{const a=beep.a||(beep.a=new AudioContext()),o=a.createOscillator();o.frequency.value=ok?900:220;o.connect(a.destination);o.start();o.stop(a.currentTime+(ok?.1:.5))}catch(e){}if(!ok&&navigator.vibrate)navigator.vibrate([200,80,200])}
+function say(k,t,d){const m=$('msg');m.className=k;m.textContent='';const b=document.createElement('b');b.textContent=t;m.append(b,d||'');if(k)beep(k==='ok')}
+function list(id,rows,empty){const u=$(id);u.textContent='';if(!rows.length)rows=[[empty]];for(const [t,l,f] of rows){const li=document.createElement('li'),s=document.createElement('span');s.textContent=t;li.append(s);if(l){const b=document.createElement('button');b.textContent=l;b.onclick=f;li.append(b)}u.append(li)}}
+const missing=()=>Object.keys(S.pk).filter(t=>S.pk[t].client===S.cur.client&&!S.pk[t].box);
+function err(kind,t,detail){S.errs.push({at:now(),kind,tracking:t,detail})}
+function draw(){
+ save();for(const x of ['in','box','log'])$(x).hidden=x!==tab;
+ document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+ $('clients').textContent='';for(const n of names()){const o=document.createElement('option');o.value=n;$('clients').append(o)}
+ list('recent',Object.entries(S.pk).sort((a,b)=>a[1].at<b[1].at?1:-1).slice(0,15).map(([t,p])=>p.box?[t+' · '+p.client+' · en caja']:[t+' · '+p.client,'Quitar',()=>{if(confirm('¿Quitar '+t+' de '+p.client+'?')){delete S.pk[t];draw()}}]),'Todavía no hay paquetes.');
+ $('fopen').hidden=!!S.cur;$('cur').hidden=!S.cur;
+ if(S.cur){$('btitle').textContent='Caja de '+S.cur.client;list('miss',missing().map(t=>[t]),'No falta ninguno.');
+  list('inside',S.cur.items.map(t=>[t,'Sacar',()=>{S.cur.items=S.cur.items.filter(x=>x!==t);S.pk[t].box=null;draw()}]),'Caja vacía.')}
+ const n=k=>S.errs.filter(e=>e.kind===k).length;
+ list('stats',[['Paquetes recibidos: '+Object.keys(S.pk).length],['Cajas cerradas: '+S.boxes.length],['Paquetes de otro cliente detectados: '+n('otro cliente')],['Paquetes sin registrar: '+n('sin registrar')],['Cajas cerradas incompletas: '+n('caja incompleta')]]);
+ list('errs',S.errs.slice(-30).reverse().map(e=>[new Date(e.at).toLocaleString('es')+' · '+e.kind+' · '+e.tracking+' · '+e.detail]),'Sin avisos.');
+ list('boxes',S.boxes.slice(-30).reverse().map(b=>[b.client+' · '+b.items.length+' paquetes · '+new Date(b.closed).toLocaleString('es')]),'Ninguna todavía.')}
+function receive(raw){const t=track(raw),c=name($('cin').value);$('tin').value='';
+ if(!c){say('warn','FALTA EL CLIENTE','Escribe el casillero o el nombre.');$('cin').focus();return}
+ if(!t){say('warn','FALTA EL TRACKING');return}
+ if(has(t)){S.pk[t].client===c?say('warn','YA ESTABA REGISTRADO',t+' · '+c):say('bad','YA ES DE OTRO CLIENTE',t+' está a nombre de '+S.pk[t].client);return}
+ if(names().length&&!names().includes(c)&&!confirm('«'+c+'» es un cliente nuevo. ¿Está bien escrito?'))return;
+ S.pk[t]={client:c,at:now(),box:null};say('ok','REGISTRADO',t+' · '+c);draw()}
+function check(raw){const t=track(raw);$('tbox').value='';if(!t)return;
+ if(!S.cur){say('warn','ABRE UNA CAJA PRIMERO');return}
+ if(!has(t)){err('sin registrar',t,'caja de '+S.cur.client);say('bad','NO REGISTRADO',t+'. Apártalo y averigua de quién es.')}
+ else if(S.pk[t].client!==S.cur.client){err('otro cliente',t,'es de '+S.pk[t].client+', caja de '+S.cur.client);say('bad','NO LO METAS','Es de '+S.pk[t].client+'. Esta caja es de '+S.cur.client+'.')}
+ else if(S.pk[t].box)say('warn','YA ESTÁ EN UNA CAJA',t);
+ else{S.pk[t].box=S.cur.id;S.cur.items.push(t);const m=missing().length;say('ok','CORRECTO',m?'Faltan '+m+'.':'Caja completa.')}
+ draw()}
+$('fin').onsubmit=e=>{e.preventDefault();if($('cin').value&&!$('tin').value){$('tin').focus();return}receive($('tin').value);if($('cin').value)$('tin').focus()};
+$('fbox').onsubmit=e=>{e.preventDefault();check($('tbox').value);$('tbox').focus()};
+$('fopen').onsubmit=e=>{e.preventDefault();const c=name($('cbox').value);if(!names().includes(c)){say('warn','CLIENTE SIN PAQUETES','Revisa el nombre o registra antes sus paquetes.');return}
+ S.cur={id:now()+Math.random().toString(36).slice(2,6),client:c,items:[]};$('cbox').value='';say('','Caja abierta',c);draw();$('tbox').focus()};
+$('close').onclick=()=>{if(!S.cur.items.length){if(confirm('La caja está vacía. ¿Descartarla?')){S.cur=null;say('','Caja descartada');draw()}return}
+ const m=missing();if(m.length&&!confirm('Faltan '+m.length+' paquetes:\n'+m.slice(0,10).join('\n')+'\n\n¿Cerrar incompleta?'))return;
+ if(m.length)err('caja incompleta',m.join(' '),'caja de '+S.cur.client);
+ S.boxes.push({...S.cur,closed:now()});const c=S.cur.client;S.cur=null;say(m.length?'warn':'ok',m.length?'CERRADA INCOMPLETA':'CAJA CERRADA',c);draw()};
+$('csv').onclick=()=>{const q=v=>{v=String(v??'');if(/^[=+\-@\t\r]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+ const r=[['tipo','fecha','tracking','cliente o detalle','caja'],...Object.entries(S.pk).map(([t,p])=>['paquete',p.at,t,p.client,p.box]),...S.errs.map(e=>[e.kind,e.at,e.tracking,e.detail,'']),...S.boxes.map(b=>['caja cerrada',b.closed,b.items.join(' '),b.client,b.id])];
+ const a=document.createElement('a'),u=URL.createObjectURL(new Blob(['\ufeff'+r.map(x=>x.map(q).join(',')).join('\r\n')],{type:'text/csv'}));a.href=u;a.download='reempaque-'+now().slice(0,10)+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
+$('demo').onclick=()=>{if(Object.keys(S.pk).length){say('warn','YA HAY DATOS','El ejemplo solo se carga con el registro vacío.');return}
+ for(const [t,c] of [['TEST0001','CASILLERO 101'],['TEST0002','CASILLERO 101'],['TEST0003','CASILLERO 202'],['TEST0004','CASILLERO 202']])S.pk[t]={client:c,at:now(),box:null};say('','Ejemplo cargado','Abre una caja de CASILLERO 101 y prueba con TEST0003.');draw()};
+$('wipe').onclick=()=>{if(confirm('¿Borrar todos los datos de este dispositivo? No se puede deshacer.')){S=fresh();say('','Registro vacío');draw()}};
+function stop(){clearTimeout(timer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('cam').hidden=true;document.querySelectorAll('.camb').forEach(b=>b.textContent='Usar cámara')}
+async function camera(){if(stream){stop();return}
+ if(!('BarcodeDetector' in window)||!navigator.mediaDevices){say('warn','CÁMARA NO DISPONIBLE','Usa un lector USB o Bluetooth, o escribe el tracking.');return}
+ try{const d=new BarcodeDetector();stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});const v=$('cam');v.srcObject=stream;v.hidden=false;await v.play();
+ document.querySelectorAll('.camb').forEach(b=>b.textContent='Parar cámara');let last='',seen=0;
+ const loop=async()=>{if(!stream)return;try{const c=(await d.detect(v))[0];if(c){if(c.rawValue!==last||Date.now()-seen>3000){last=c.rawValue;tab==='in'?receive(last):check(last)}seen=Date.now()}}catch(e){}timer=setTimeout(loop,200)};loop()}
+ catch(e){stop();say('warn','NO SE PUDO ABRIR LA CÁMARA','Revisa el permiso, o escribe el tracking.')}}
+document.querySelectorAll('.camb').forEach(b=>b.onclick=camera);
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{stop();tab=b.dataset.tab;draw()});
+say('','Listo','Registra cada paquete con su cliente al recibirlo.');draw();
+</script></body></html>
